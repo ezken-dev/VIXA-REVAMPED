@@ -16,15 +16,33 @@ import {
 import ProjectDetailModal, {
   type FlagshipProject,
 } from './ProjectDetailModal';
-import WorkRibbonCanvas from './WorkRibbonCanvas';
-import CrtFaqSection from './CrtFaqSection';
+import dynamic from 'next/dynamic';
+
+// three.js is heavy: load the works ribbon after the hero is on screen
+const WorkRibbonCanvas = dynamic(() => import('./WorkRibbonCanvas'), {
+  ssr: false,
+});
+import CrtChannels from './CrtChannels';
+import Lenis from 'lenis';
+import {
+  CHANNELS,
+  CHANNEL_STARTS,
+  CRT_LOCK_S,
+  STORY_SCROLL_VH,
+  TRACK_HEIGHT_DVH,
+  scrollToStory,
+  setLenis,
+} from '@/lib/story';
 
 interface HeroProps {
   onPhaseChange: (phase: NavSectionKey | null, isNight: boolean) => void;
   onOpenBooking: (defaultTrack?: string) => void;
 }
 
-const TOTAL_FRAMES = 180;
+/** Pre-cut WebP frame sequence of the night scroll film (see /public/media/frames). */
+const TOTAL_FRAMES = 144;
+const frameUrl = (set: 'd' | 'm', i: number) =>
+  `/media/frames/${set}/f${String(i + 1).padStart(3, '0')}.webp`;
 
 const STAGE_ANCHORS: {
   id: string;
@@ -205,6 +223,8 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
 
   // Inertial scroll state (Lenis-style exponential damping for a silky cushioned stop)
   const targetScrollRef = useRef<number>(0);
+  const channelTimeRef = useRef<number>(-10);
+  const roomPrimedRef = useRef<boolean>(false);
   const smoothScrollRef = useRef<number>(0);
   const stage6ProgressRef = useRef<number>(0);
   const asteriskAngleRef = useRef<number>(0);
@@ -221,94 +241,120 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
     useState<FlagshipProject | null>(null);
   const [workreelOpen, setWorkreelOpen] = useState<boolean>(false);
 
-  // 1. Two-Pass Background Frame Extractor into GPU ImageBitmap[]
+  // 1. Frame-sequence loader: coarse-to-fine, nearest-to-the-viewer first,
+  //    decoded off the main thread with createImageBitmap. No video seeking,
+  //    so the scrub never waits on the decoder and frames never freeze.
   useEffect(() => {
     let cancelled = false;
-    const extractor = document.createElement('video');
-    extractor.src = '/assets/aistudio/Scroll_Animation_b9c5da2e.mp4';
-    extractor.muted = true;
-    extractor.playsInline = true;
-    extractor.preload = 'auto';
-    extractor.crossOrigin = 'anonymous';
+    const isPortraitPhone =
+      window.innerWidth < 900 && window.innerWidth / window.innerHeight < 0.75;
+    const set: 'd' | 'm' = isPortraitPhone ? 'm' : 'd';
+    const conn = (navigator as Navigator & {
+      connection?: {saveData?: boolean; effectiveType?: string};
+    }).connection;
+    const slow =
+      !!conn?.saveData || /(^|-)2g$/.test(conn?.effectiveType || '');
+    const CONCURRENCY = slow ? 2 : 6;
 
-    const seekAndCapture = (index: number, duration: number): Promise<void> => {
-      return new Promise((resolve) => {
-        if (cancelled || framesRef.current[index]) {
-          resolve();
-          return;
-        }
-        const time = Math.min(
-          duration - 0.02,
-          Math.max(0, (index / (TOTAL_FRAMES - 1)) * duration)
-        );
+    const loaded = new Uint8Array(TOTAL_FRAMES); // 0 idle, 1 in flight, 2 done
+    const levels = [12, 6, 3, 1];
+    let started = false;
+    let inFlight = 0;
 
-        const onSeeked = async () => {
-          extractor.removeEventListener('seeked', onSeeked);
-          if (cancelled) {
-            resolve();
-            return;
+    const currentFrame = () => {
+      const s = smoothScrollRef.current;
+      return clamp01((s - 0.08) / 0.46) * (TOTAL_FRAMES - 1);
+    };
+
+    const pickNext = (): number => {
+      const cur = currentFrame();
+      // Frame 0 and the last frame first, then coarse → fine levels
+      if (!loaded[0]) return 0;
+      if (!loaded[TOTAL_FRAMES - 1]) return TOTAL_FRAMES - 1;
+      for (const step of levels) {
+        let best = -1;
+        let bestD = Infinity;
+        for (let i = 0; i < TOTAL_FRAMES; i += step) {
+          if (loaded[i]) continue;
+          const d = Math.abs(i - cur);
+          if (d < bestD) {
+            bestD = d;
+            best = i;
           }
-          try {
-            const bmp = await createImageBitmap(extractor, {
-              resizeWidth: 1280,
-              resizeHeight: 720,
-              resizeQuality: 'medium',
-            });
-            if (!cancelled) {
-              framesRef.current[index] = bmp;
-              hasAnyBitmapRef.current = true;
-              lastFrameIndexDrawnRef.current = -1;
-            } else {
+        }
+        if (best >= 0) return best;
+      }
+      return -1;
+    };
+
+    const pump = () => {
+      if (cancelled) return;
+      while (inFlight < CONCURRENCY) {
+        const idx = pickNext();
+        if (idx < 0) return;
+        loaded[idx] = 1;
+        inFlight++;
+        fetch(frameUrl(set, idx))
+          .then((r) => (r.ok ? r.blob() : Promise.reject(r.status)))
+          .then((b) => createImageBitmap(b))
+          .then((bmp) => {
+            if (cancelled) {
               bmp.close();
+              return;
             }
-          } catch {
-            // Ignore frame decode error
-          }
-          resolve();
-        };
-
-        extractor.addEventListener('seeked', onSeeked, {once: true});
-        extractor.currentTime = time;
-      });
-    };
-
-    const startExtraction = async () => {
-      const duration = extractor.duration;
-      if (!duration || !isFinite(duration) || duration <= 0) return;
-
-      // Pass 1: Coarse keyframes across the full clip (~300ms)
-      for (let i = 0; i < TOTAL_FRAMES; i += 6) {
-        if (cancelled) return;
-        await seekAndCapture(i, duration);
-      }
-      await seekAndCapture(TOTAL_FRAMES - 1, duration);
-
-      // Pass 2: Dense intermediate frames for silky sub-frame scrubbing
-      for (let i = 0; i < TOTAL_FRAMES; i++) {
-        if (cancelled) return;
-        if (!framesRef.current[i]) {
-          await seekAndCapture(i, duration);
-        }
+            framesRef.current[idx] = bmp;
+            hasAnyBitmapRef.current = true;
+            lastFrameIndexDrawnRef.current = -1;
+            loaded[idx] = 2;
+          })
+          .catch(() => {
+            loaded[idx] = 2; // skip a broken frame; neighbours cover it
+          })
+          .finally(() => {
+            inFlight--;
+            pump();
+          });
       }
     };
 
-    if (extractor.readyState >= 1) {
-      startExtraction();
-    } else {
-      extractor.addEventListener('loadedmetadata', startExtraction, {
-        once: true,
-      });
-    }
+    const start = () => {
+      if (started || cancelled) return;
+      started = true;
+      pump();
+    };
+
+    // Let the hero poster and video go first, unless the visitor scrolls.
+    const onEarlyScroll = () => start();
+    window.addEventListener('scroll', onEarlyScroll, {passive: true, once: true});
+    window.addEventListener('wheel', onEarlyScroll, {passive: true, once: true});
+    window.addEventListener('touchmove', onEarlyScroll, {passive: true, once: true});
+    const timer = window.setTimeout(start, slow ? 2500 : 700);
 
     const currentFrames = framesRef.current;
     return () => {
       cancelled = true;
-      extractor.src = '';
+      window.clearTimeout(timer);
+      window.removeEventListener('scroll', onEarlyScroll);
+      window.removeEventListener('wheel', onEarlyScroll);
+      window.removeEventListener('touchmove', onEarlyScroll);
       for (let i = 0; i < currentFrames.length; i++) {
         currentFrames[i]?.close();
         currentFrames[i] = null;
       }
     };
+  }, []);
+
+  // 1b. Pick the right hero video for the screen; poster shows instantly.
+  useEffect(() => {
+    const v = dayVideoRef.current;
+    if (!v) return;
+    const isPortraitPhone =
+      window.innerWidth < 900 && window.innerWidth / window.innerHeight < 0.75;
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    v.poster = isPortraitPhone ? '/media/hero-m.webp' : '/media/hero-d.webp';
+    if (reduced) return; // poster only
+    v.src = isPortraitPhone ? '/media/hero-m.mp4' : '/media/hero-d.mp4';
+    v.play().catch(() => {});
   }, []);
 
   // 2. Unified 60/120fps Master Scroll Timeline (0.00 -> 1.00 across 850dvh)
@@ -329,12 +375,42 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
       }
     };
 
+    // Smooth scroll (Lenis), driven from this loop so scroll and paint share one frame
+    const reducedMotion = window.matchMedia(
+      '(prefers-reduced-motion: reduce)'
+    ).matches;
+    const lenis = reducedMotion
+      ? null
+      : new Lenis({
+          autoRaf: false,
+          lerp: 0.085,
+          smoothWheel: true,
+          wheelMultiplier: 0.9,
+          touchMultiplier: 1,
+        });
+    setLenis(lenis);
+
+    // One CSS dvh unit of the track, cached (reading layout every frame would thrash)
+    let unit = window.innerHeight;
+    const measureUnit = () => {
+      const el = trackRef.current;
+      unit =
+        el && el.offsetHeight > 0
+          ? el.offsetHeight / (TRACK_HEIGHT_DVH / 100)
+          : window.innerHeight;
+    };
+    measureUnit();
+    const ro =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => measureUnit())
+        : null;
+    if (ro && trackRef.current) ro.observe(trackRef.current);
+
+    const smoothYRef = {current: window.scrollY};
     const handleScroll = () => {
-      const maxScroll = Math.max(
-        1,
-        document.documentElement.scrollHeight - window.innerHeight
+      targetScrollRef.current = clamp01(
+        window.scrollY / Math.max(1, STORY_SCROLL_VH * unit)
       );
-      targetScrollRef.current = clamp01(window.scrollY / maxScroll);
     };
 
     syncCanvasSize();
@@ -359,14 +435,22 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
 
-      // Lenis-style exponential scroll damping: silky glide + cushioned stop
-      const target = targetScrollRef.current;
+      // Advance Lenis in this same frame, then read the eased position.
+      if (lenis) lenis.raf(now);
+      const rawY = lenis ? lenis.animatedScroll : window.scrollY;
+      // Lenis already eases wheel input; touch and keyboard get a light ease here.
+      const yDiff = rawY - smoothYRef.current;
+      const yDecay = lenis && !lenis.isTouching ? 1 : 1 - Math.exp(-14 * dt);
+      smoothYRef.current =
+        Math.abs(yDiff) < 0.25 ? rawY : smoothYRef.current + yDiff * yDecay;
+      const yNow = smoothYRef.current;
+
       const current = smoothScrollRef.current;
-      const diff = target - current;
-      const decay = 1 - Math.exp(-7.5 * dt);
-      const s = Math.abs(diff) < 0.00005 ? target : current + diff * decay;
+      const s = clamp01(yNow / Math.max(1, STORY_SCROLL_VH * unit));
       const scrollVelocity = (s - current) / dt;
       smoothScrollRef.current = s;
+      channelTimeRef.current =
+        yNow / Math.max(1, unit) - CRT_LOCK_S * STORY_SCROLL_VH;
 
       // Accumulate asterisk spin from both ambient time and scroll velocity
       asteriskAngleRef.current =
@@ -1076,6 +1160,13 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
       const p6 = clamp01((s - 0.78) / 0.22);
       stage6ProgressRef.current = p6;
 
+      // Start fetching the room loop only as the story approaches it
+      if (!roomPrimedRef.current && s > 0.42 && roomVideoRef.current) {
+        roomPrimedRef.current = true;
+        roomVideoRef.current.preload = 'auto';
+        roomVideoRef.current.load();
+      }
+
       if (roomVideoRef.current) {
         if (s < 0.53 || p6 >= 0.5) {
           roomVideoRef.current.style.opacity = '0';
@@ -1186,8 +1277,22 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
 
       let currentNavKey: NavSectionKey | null = null;
       let stageIdx = 0;
-      if (s >= 0.08 && s < 0.2) {
-        currentNavKey = 'Services';
+      const chT = channelTimeRef.current;
+      if (chT >= -0.05) {
+        let ci = 0;
+        for (let i = 0; i < CHANNELS.length; i++) {
+          if (chT >= CHANNEL_STARTS[i]) ci = i;
+        }
+        const id = CHANNELS[ci].id;
+        currentNavKey =
+          id === 'services' || id === 'process'
+            ? 'Services'
+            : id === 'pricing' || id === 'faq'
+            ? 'Pricing'
+            : null;
+        stageIdx = 4;
+      } else if (s >= 0.08 && s < 0.2) {
+        currentNavKey = null;
         stageIdx = 1;
       } else if (s >= 0.2 && s < 0.34) {
         currentNavKey = 'Works';
@@ -1224,6 +1329,9 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
       window.removeEventListener('resize', syncCanvasSize);
       window.removeEventListener('scroll', handleScroll);
       cancelAnimationFrame(rafId);
+      ro?.disconnect();
+      lenis?.destroy();
+      setLenis(null);
     };
   }, [
     onPhaseChange,
@@ -1236,14 +1344,7 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
   ]);
 
   const scrollToRatio = (ratio: number) => {
-    const maxScroll = Math.max(
-      1,
-      document.documentElement.scrollHeight - window.innerHeight
-    );
-    window.scrollTo({
-      top: ratio * maxScroll,
-      behavior: 'smooth',
-    });
+    scrollToStory(ratio);
   };
 
   const handleMagneticMove = (e: React.MouseEvent<HTMLElement>) => {
@@ -1278,18 +1379,20 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
     <section
       id="hero"
       ref={trackRef}
-      className="h-[1150dvh] w-full relative select-none bg-[#05070e]"
+      style={{height: `${TRACK_HEIGHT_DVH}dvh`}}
+      className="w-full relative select-none bg-[#05070e]"
     >
       {/* Single Unified Sticky Viewport Stage (Zero Vertical Seam Across All Stages 0–6) */}
       <div className="sticky top-0 h-[100dvh] w-full overflow-hidden flex items-center justify-center bg-[#05070e]">
         {/* Layer 0 (z-0): Single Looping Room Video for Stage 5 (0.68 -> 1.00) */}
         <video
           ref={roomVideoRef}
-          src="/assets/aistudio/Our_Projects_c6b78b5e.mp4"
+          src="/media/room.mp4"
+          poster="/media/room.webp"
           loop
           muted
           playsInline
-          preload="auto"
+          preload="none"
           aria-hidden="true"
           style={{opacity: 0, visibility: 'hidden'}}
           className="z-0 absolute inset-0 object-cover w-full h-full pointer-events-none"
@@ -1306,17 +1409,6 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
           ref={meadowWrapperRef}
           className="z-10 relative w-full h-full overflow-hidden origin-center"
         >
-          {/* Hidden Preload Video for Initial First-Frame Fallback */}
-          <video
-            ref={nightVideoRef}
-            src="/assets/aistudio/Scroll_Animation_b9c5da2e.mp4"
-            playsInline
-            muted
-            preload="auto"
-            aria-hidden="true"
-            className="sr-only pointer-events-none"
-          />
-
           {/* Zero-Lag Hardware Canvas Scrubbing Renderer */}
           <canvas
             ref={canvasRef}
@@ -1336,9 +1428,20 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
             style={{opacity: 1}}
             className="z-10 absolute inset-0 w-full h-full flex items-center"
           >
+            {/* Instant poster (LCP) under the video; video source picked per screen on mount */}
+            <picture>
+              <source media="(max-width: 899px) and (max-aspect-ratio: 3/4)" srcSet="/media/hero-m.webp" />
+              <img
+                src="/media/hero-d.webp"
+                alt=""
+                aria-hidden="true"
+                fetchPriority="high"
+                decoding="async"
+                className="absolute inset-0 w-full h-full object-cover object-center pointer-events-none"
+              />
+            </picture>
             <video
               ref={dayVideoRef}
-              src="/assets/aistudio/Hero_section_video_1dbbb207.mp4"
               autoPlay
               loop
               muted
@@ -1799,7 +1902,10 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
         {/* ───────────────────────────────────────────────────────────────────
             STAGE 6 LAYER (z-30): Full-Screen Fisheye Static CRT FAQ Terminal
            ─────────────────────────────────────────────────────────────────── */}
-        <CrtFaqSection stage6ProgressRef={stage6ProgressRef} />
+        <CrtChannels
+          stage6ProgressRef={stage6ProgressRef}
+          channelTimeRef={channelTimeRef}
+        />
 
         {/* Minimal 4-Stage Vertical Progress Indicator on the Far Right Edge (Phases 1–4) */}
         <div
@@ -1855,7 +1961,10 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
       <ProjectDetailModal
         project={selectedProject}
         onClose={() => setSelectedProject(null)}
-        onInitiateSimilar={(track) => onOpenBooking(track)}
+        onInitiateSimilar={(track) => {
+          setSelectedProject(null);
+          onOpenBooking(track);
+        }}
       />
 
       {/* Interactive Crystal-Glass Workreel Modal */}

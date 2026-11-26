@@ -495,6 +495,9 @@ function buildCrtScreenTexture(maxAnisotropy: number): THREE.CanvasTexture {
 }
 
 interface CardRuntimeItem {
+  srcAssigned?: boolean;
+  posterRequested?: boolean;
+  loadPoster?: () => void;
   project: FlagshipProject;
   mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   material: THREE.ShaderMaterial;
@@ -771,8 +774,8 @@ export default function WorkRibbonCanvas({
       video.muted = true;
       video.loop = true;
       video.playsInline = true;
-      video.preload = 'auto';
-      video.src = `https://pub-86dc5b5484314368ac5436a674b0d919.r2.dev/${project.videoPath}.mp4`;
+      // Lazy: the project clips are only fetched once the story nears the works
+      video.preload = 'none';
 
       const item: CardRuntimeItem = {
         project,
@@ -817,7 +820,9 @@ export default function WorkRibbonCanvas({
           item.material.uniforms.u_crop.value
         );
       };
-      img.src = posterUrl;
+      item.loadPoster = () => {
+        img.src = posterUrl;
+      };
 
       const activateVideoTexture = () => {
         if (item.usingVideo) return;
@@ -1131,6 +1136,7 @@ export default function WorkRibbonCanvas({
 
     let frameId = 0;
     let lastTime = performance.now();
+    let glCleared = false;
 
     function afterDraw(cb: () => void) {
       const gl = renderer.getContext() as WebGL2RenderingContext;
@@ -1158,6 +1164,27 @@ export default function WorkRibbonCanvas({
       const s = scrollProgressRef.current;
       const p6 = stage6ProgressRef.current;
 
+      // Posters first, then clip sources, shortly before the works ribbon appears
+      if (s > 0.3) {
+        for (let i = 0; i < items.length; i++) {
+          const it = items[i];
+          if (!it.posterRequested) {
+            it.posterRequested = true;
+            it.loadPoster?.();
+          }
+        }
+      }
+      if (s > 0.46) {
+        for (let i = 0; i < items.length; i++) {
+          const it = items[i];
+          if (!it.srcAssigned) {
+            it.srcAssigned = true;
+            it.video.preload = 'metadata';
+            it.video.src = `https://pub-86dc5b5484314368ac5436a674b0d919.r2.dev/${it.project.videoPath}.mp4`;
+          }
+        }
+      }
+
       // Stage 5 enters around s = 0.56 -> 0.60; Stage 6 locks full-screen FAQ at p6 >= 0.50
       const enterAlpha = smoothstepJS(0.56, 0.61, s);
       // Phase A: Ribbon fades & translates upward/outward across p6: 0.00 -> 0.25
@@ -1176,8 +1203,13 @@ export default function WorkRibbonCanvas({
         if (headerTwistRef) {
           headerTwistRef.current = 0;
         }
-        renderer.clear();
+        // Clear once when hidden instead of every frame
+        if (!glCleared) {
+          renderer.clear();
+          glCleared = true;
+        }
       } else {
+        glCleared = false;
         // ─────────────────────────────────────────────────────────────────
         // 1. Update 3D Retro CRT Monitor & Camera Zoom-In Trajectory
         // ─────────────────────────────────────────────────────────────────

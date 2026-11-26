@@ -8,7 +8,8 @@ export type NavSectionKey =
   | 'Services'
   | 'Works'
   | 'AI Solutions'
-  | 'Philosophy';
+  | 'Philosophy'
+  | 'Pricing';
 
 interface NavbarProps {
   activeNav: NavSectionKey | null;
@@ -23,6 +24,7 @@ const NAV_ITEMS: NavSectionKey[] = [
   'Works',
   'AI Solutions',
   'Philosophy',
+  'Pricing',
 ];
 
 export default function Navbar({
