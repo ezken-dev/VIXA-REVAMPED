@@ -554,6 +554,8 @@ export default function WorkRibbonCanvas({
     const retro = buildRetroComputer(maxAnisotropy);
     crtMonitorGroup.add(retro.group);
     let monitorRestY = 0;
+    // Screen faces the chair on the left (radians; 0 = facing the viewer)
+    const MONITOR_FACING = -0.5;
 
     // Build all 8 cards in the Work Ribbon
     const items: CardRuntimeItem[] = FLAGSHIP_PROJECTS.map((project) => {
@@ -1069,7 +1071,8 @@ export default function WorkRibbonCanvas({
           const pA = smoothstepJS(0.0, 0.25, p6);
           const baseScale = isPhone ? 4.0 : 5.15;
           const monScale = (0.94 + 0.06 * pA) * baseScale;
-          const monRotY = -0.1 * (1 - pA);
+          // Turned toward the empty chair on the left, like in the film
+          const monRotY = MONITOR_FACING - 0.08 * (1 - pA);
           // Rest it on the desk in the room video: the keyboard's front edge
           // sits ~77% down the screen (the desk top), so the screen centre
           // is that much higher. The camera dolly below aims at it.
@@ -1090,11 +1093,18 @@ export default function WorkRibbonCanvas({
           // Phase B — Dolly Through the CRT Glass (p6: 0.25 -> 0.45)
           const pB = smoothstepJS(0.25, 0.45, p6);
           // Smoothly dolly camera from z = 41.18 straight into the curved CRT tube glass
-          const camZ = 41.18 - pB * 37.8;
-          const camY = monitorRestY * pB;
-          camera.position.set(0, camY, camZ);
-          // Move straight (no tilt) so the ribbon above keeps its framing
-          camera.lookAt(0, camY, 0);
+          // The camera swings round to face the angled screen while it
+          // closes in, ending square-on so the channel screen takes over.
+          // (The ribbon has faded out before this phase starts.)
+          const endDist = 3.46;
+          const endX = Math.sin(MONITOR_FACING) * endDist;
+          const endZ = Math.cos(MONITOR_FACING) * endDist;
+          camera.position.set(
+            endX * pB,
+            monitorRestY * pB,
+            41.18 + (endZ - 41.18) * pB
+          );
+          camera.lookAt(0, monitorRestY * pB, 0);
 
           // Screen brightens a little as we approach (never blown out)
           retro.setGlow(1 + pB * 0.5);

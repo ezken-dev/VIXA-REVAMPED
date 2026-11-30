@@ -3,33 +3,39 @@ import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
 import {SERVICES} from '@/lib/site-content';
 
 /**
- * The cream retro computer from the hero film, built in three.js:
- * deep CRT casing with a soft inset bezel, lower panel with speaker grille,
- * dial, buttons and floppy slot, and the keyboard in front.
+ * The beige CRT computer from the studio scene of the film, built in
+ * three.js: deep tapering tube housing, bevelled bezel with a slim chin and
+ * two buttons, tilt-and-swivel stand, charcoal keyboard and small speakers.
  *
- * Units: the visible glass is 1.50 × 1.13 and centred on the origin, facing +Z,
- * so the camera dolly in WorkRibbonCanvas lands exactly on the screen and
- * hands over to the CRT channels.
+ * Units: the visible glass is 1.48 × 1.10 and centred on the origin, facing
+ * +Z, so WorkRibbonCanvas can turn the computer toward the chair and still
+ * fly the camera straight into the screen.
  */
 
-// Aged beige plastic, as in the hero film (not paper white)
-const CREAM = 0xb3ab9a;
-const CREAM_SHADE = 0x958e7f;
-const DARK = 0x262422;
+// Warm beige CRT casing with a slightly greyer bezel, as in the studio
+// scene of the film; charcoal keyboard; grey speakers
+const CASE = 0xb5aa95;
+const BEZEL = 0xb3aea3;
+const BEZEL_INNER = 0x99948a;
+const DARK = 0x222324;
+const KEYBOARD = 0x34373b;
+const SPEAKER = 0x6c6f73;
 
 // Screen geometry
-const GLASS_W = 1.5;
-const GLASS_H = 1.13;
-const OPEN_W = 1.6;
-const OPEN_H = 1.23;
-// Casing front
-const CASE_W = 1.96;
-const CASE_TOP = 0.8;
-const CASE_BOTTOM = -1.05;
+const GLASS_W = 1.48;
+const GLASS_H = 1.1;
+const OPEN_W = 1.56;
+const OPEN_H = 1.18;
+// Bezel (front face)
+const CASE_W = 1.92;
+const CASE_TOP = 0.74;
+const CASE_BOTTOM = -0.8;
 const FRONT_Z = 0.1;
+// Desk level (bottom of the swivel stand)
+const DESK_Y = -0.95;
 
 /** Distance from the screen centre down to the desk the computer sits on. */
-export const RETRO_BASE_DEPTH = 1.05;
+export const RETRO_BASE_DEPTH = -DESK_Y;
 
 function roundedRectPath(
   path: THREE.Shape | THREE.Path,
@@ -185,7 +191,7 @@ function keyboardTexture(anisotropy: number) {
     1024,
     300,
     (ctx) => {
-      ctx.fillStyle = '#bdb7a8';
+      ctx.fillStyle = '#26282b';
       ctx.fillRect(0, 0, 1024, 300);
       // rows of key widths, in units
       const rows: number[][] = [
@@ -208,10 +214,10 @@ function keyboardTexture(anisotropy: number) {
           if (!(r === 0 && u === 0.5)) {
             const y = pad + r * rowH;
             rr(ctx, x + 3, y + 3, w - 6, rowH - 6, 6);
-            ctx.fillStyle = '#9e988a';
+            ctx.fillStyle = '#17181a';
             ctx.fill();
             rr(ctx, x + 4, y + 3, w - 8, rowH - 11, 5);
-            ctx.fillStyle = '#e8e4d8';
+            ctx.fillStyle = '#4a4e54';
             ctx.fill();
           }
           x += w;
@@ -226,10 +232,10 @@ function keyboardTexture(anisotropy: number) {
           const x = npX + c * cw;
           const y = pad + r * rowH;
           rr(ctx, x + 3, y + 3, cw - 6, rowH - 6, 6);
-          ctx.fillStyle = '#9e988a';
+          ctx.fillStyle = '#17181a';
           ctx.fill();
           rr(ctx, x + 4, y + 3, cw - 8, rowH - 11, 5);
-          ctx.fillStyle = '#e8e4d8';
+          ctx.fillStyle = '#4a4e54';
           ctx.fill();
         }
       }
@@ -286,41 +292,49 @@ export function buildRetroComputer(anisotropy: number): RetroComputer {
     return mesh;
   };
 
-  const plastic = mat({color: CREAM, roughness: 0.78, metalness: 0});
-  const plasticShade = mat({color: CREAM_SHADE, roughness: 0.82, metalness: 0});
-  const darkMat = mat({color: DARK, roughness: 0.5, metalness: 0.1});
+  const casing = mat({color: CASE, roughness: 0.8, metalness: 0});
+  const bezelMat = mat({color: BEZEL, roughness: 0.78, metalness: 0});
+  const bezelInner = mat({color: BEZEL_INNER, roughness: 0.85, metalness: 0});
+  const darkMat = mat({color: DARK, roughness: 0.55, metalness: 0.1});
+  const keyboardMat = mat({color: KEYBOARD, roughness: 0.7, metalness: 0.05});
+  const speakerMat = mat({color: SPEAKER, roughness: 0.75, metalness: 0.05});
 
-  // Front shell: rounded slab with the screen opening cut out, bevelled so
-  // the bezel rolls softly into the screen like the hero computer
+  // Bezel: rounded front slab with the screen opening, bevelled edges
   const outer = new THREE.Shape();
-  roundedRectPath(outer, -CASE_W / 2, CASE_BOTTOM, CASE_W, CASE_TOP - CASE_BOTTOM, 0.12);
+  roundedRectPath(outer, -CASE_W / 2, CASE_BOTTOM, CASE_W, CASE_TOP - CASE_BOTTOM, 0.1);
   const hole = new THREE.Path();
-  roundedRectPath(hole, -OPEN_W / 2, -OPEN_H / 2, OPEN_W, OPEN_H, 0.1);
+  roundedRectPath(hole, -OPEN_W / 2, -OPEN_H / 2, OPEN_W, OPEN_H, 0.08);
   outer.holes.push(hole);
-  const shellDepth = 0.14;
-  const bevel = 0.045;
-  const shellGeo = new THREE.ExtrudeGeometry(outer, {
-    depth: shellDepth,
-    bevelEnabled: true,
-    bevelThickness: bevel,
-    bevelSize: 0.04,
-    bevelSegments: 4,
-    curveSegments: 12,
-  });
-  add(shellGeo, plastic, 0, 0, FRONT_Z - shellDepth - bevel);
+  const shellDepth = 0.12;
+  const bevel = 0.04;
+  add(
+    new THREE.ExtrudeGeometry(outer, {
+      depth: shellDepth,
+      bevelEnabled: true,
+      bevelThickness: bevel,
+      bevelSize: 0.035,
+      bevelSegments: 4,
+      curveSegments: 12,
+    }),
+    bezelMat,
+    0,
+    0,
+    FRONT_Z - shellDepth - bevel
+  );
 
-  // Inner bezel: the darker recessed ring between the shell and the glass
+  // Recessed inner bezel between the shell and the glass
   const ring = new THREE.Shape();
-  roundedRectPath(ring, -OPEN_W / 2 - 0.02, -OPEN_H / 2 - 0.02, OPEN_W + 0.04, OPEN_H + 0.04, 0.11);
+  roundedRectPath(ring, -OPEN_W / 2 - 0.02, -OPEN_H / 2 - 0.02, OPEN_W + 0.04, OPEN_H + 0.04, 0.09);
   const ringHole = new THREE.Path();
-  roundedRectPath(ringHole, -GLASS_W / 2, -GLASS_H / 2, GLASS_W, GLASS_H, 0.07);
+  roundedRectPath(ringHole, -GLASS_W / 2, -GLASS_H / 2, GLASS_W, GLASS_H, 0.06);
   ring.holes.push(ringHole);
-  const ringGeo = new THREE.ExtrudeGeometry(ring, {
-    depth: 0.12,
-    bevelEnabled: false,
-    curveSegments: 12,
-  });
-  add(ringGeo, plasticShade, 0, 0, -0.15);
+  add(
+    new THREE.ExtrudeGeometry(ring, {depth: 0.12, bevelEnabled: false, curveSegments: 12}),
+    bezelInner,
+    0,
+    0,
+    -0.15
+  );
 
   // Slightly bulged CRT glass
   const glassGeo = new THREE.PlaneGeometry(GLASS_W + 0.02, GLASS_H + 0.02, 40, 30);
@@ -344,56 +358,60 @@ export function buildRetroComputer(anisotropy: number): RetroComputer {
   }) as THREE.MeshStandardMaterial;
   add(glassGeo, glassMat, 0, 0, -0.06);
 
-  // Tube housing behind, with a tapered back
-  const cy = (CASE_TOP + CASE_BOTTOM) / 2;
-  add(new RoundedBoxGeometry(1.86, 1.76, 1.05, 4, 0.1), plastic, 0, cy, -0.62);
-  add(new RoundedBoxGeometry(1.36, 1.3, 0.7, 4, 0.12), plasticShade, 0, cy + 0.06, -1.36);
+  // Deep CRT tube housing, tapering toward the back (a 4-sided frustum)
+  const housing = new THREE.CylinderGeometry(Math.SQRT1_2, Math.SQRT1_2 * 0.62, 1.6, 4, 1);
+  housing.rotateY(Math.PI / 4);
+  housing.rotateX(Math.PI / 2); // axis along Z, wide end facing front
+  housing.scale(1.86, 1.46, 1);
+  const housingFlat = housing.toNonIndexed(); // crisp flat faces, not "round"
+  housingFlat.computeVertexNormals();
+  geos.push(housing);
+  add(housingFlat, casing, 0, (CASE_TOP + CASE_BOTTOM) / 2, -0.06 - 0.8);
+  // Rounded cap where the housing meets the bezel
+  add(new RoundedBoxGeometry(1.88, 1.5, 0.22, 4, 0.08), casing, 0, (CASE_TOP + CASE_BOTTOM) / 2, -0.12);
 
-  // Lower panel: seam line, speaker grille, dial, buttons, floppy slot, LED
-  const panelY = -0.86;
-  add(new THREE.BoxGeometry(CASE_W - 0.16, 0.012, 0.01), plasticShade, 0, -0.69, FRONT_Z + 0.002);
-
-  const grilleTex = grilleTexture(anisotropy);
-  texes.push(grilleTex);
-  const grilleMat = mat({map: grilleTex, roughness: 0.8, alphaTest: 0.05});
-  add(new THREE.PlaneGeometry(0.52, 0.13), grilleMat, -0.55, panelY, FRONT_Z + 0.004);
-
-  const dial = add(new THREE.CylinderGeometry(0.06, 0.065, 0.035, 28), plasticShade, 0.16, panelY, FRONT_Z + 0.017);
-  dial.rotation.x = Math.PI / 2;
-  const dialRing = add(new THREE.TorusGeometry(0.085, 0.008, 8, 32), plasticShade, 0.16, panelY, FRONT_Z + 0.004);
-  dialRing.rotation.set(0, 0, 0);
-
-  for (let i = 0; i < 4; i++) {
-    add(
-      new RoundedBoxGeometry(0.042, 0.042, 0.025, 2, 0.008),
-      plasticShade,
-      0.32 + (i % 2) * 0.06 + Math.floor(i / 2) * 0.13,
-      panelY + (i % 2 === 0 ? 0.03 : -0.03),
-      FRONT_Z + 0.012
-    );
+  // Chin details: two round buttons and a power LED, bottom right
+  for (const bx of [0.62, 0.74]) {
+    const b = add(new THREE.CylinderGeometry(0.026, 0.028, 0.02, 20), bezelInner, bx, -0.7, FRONT_Z + 0.006);
+    b.rotation.x = Math.PI / 2;
   }
-  add(new THREE.BoxGeometry(0.3, 0.028, 0.01), darkMat, 0.66, panelY + 0.05, FRONT_Z + 0.004);
-  add(new RoundedBoxGeometry(0.06, 0.11, 0.03, 2, 0.01), plasticShade, 0.88, panelY, FRONT_Z + 0.014);
-  const led = mat({color: 0x103010, emissive: 0x40ff80, emissiveIntensity: 1.4});
-  add(new THREE.BoxGeometry(0.03, 0.012, 0.01), led, 0.66, panelY - 0.05, FRONT_Z + 0.004);
+  const led = mat({color: 0x0c200c, emissive: 0x3cff7a, emissiveIntensity: 1.2});
+  add(new THREE.BoxGeometry(0.03, 0.012, 0.01), led, 0.5, -0.7, FRONT_Z + 0.003);
 
-  // Keyboard in front, tilted up at the back like the hero
+  // Tilt-and-swivel stand
+  add(new RoundedBoxGeometry(0.95, 0.1, 0.8, 3, 0.03), casing, 0, CASE_BOTTOM - 0.05, -0.55);
+  add(new RoundedBoxGeometry(1.3, 0.05, 1.15, 3, 0.02), bezelInner, 0, DESK_Y + 0.025, -0.55);
+
+  // Charcoal keyboard in front
   const kb = new THREE.Group();
-  const kbBodyGeo = new RoundedBoxGeometry(2.08, 0.09, 0.7, 3, 0.035);
+  const kbBodyGeo = new RoundedBoxGeometry(2.0, 0.09, 0.68, 3, 0.035);
   geos.push(kbBodyGeo);
-  kb.add(new THREE.Mesh(kbBodyGeo, plastic));
+  kb.add(new THREE.Mesh(kbBodyGeo, keyboardMat));
   const keysTex = keyboardTexture(anisotropy);
   texes.push(keysTex);
-  const keysMat = mat({map: keysTex, roughness: 0.6});
-  const keysGeo = new THREE.PlaneGeometry(1.96, 0.58);
+  const keysMat = mat({map: keysTex, roughness: 0.65});
+  const keysGeo = new THREE.PlaneGeometry(1.9, 0.56);
   geos.push(keysGeo);
   const keys = new THREE.Mesh(keysGeo, keysMat);
   keys.rotation.x = -Math.PI / 2;
   keys.position.y = 0.047;
   kb.add(keys);
   kb.rotation.x = 0.07;
-  kb.position.set(0, CASE_BOTTOM + 0.05, 0.62);
+  kb.rotation.y = 0.12;
+  kb.position.set(0.15, DESK_Y + 0.05, 0.85);
   group.add(kb);
+
+  // Small grey speakers either side
+  const grilleTex = grilleTexture(anisotropy);
+  texes.push(grilleTex);
+  const grilleMat = mat({map: grilleTex, roughness: 0.85, alphaTest: 0.05});
+  for (const side of [-1, 1]) {
+    const sx = side * 1.34;
+    add(new RoundedBoxGeometry(0.4, 0.72, 0.42, 3, 0.03), speakerMat, sx, DESK_Y + 0.36, -0.2);
+    add(new THREE.PlaneGeometry(0.3, 0.42), grilleMat, sx, DESK_Y + 0.42, 0.012);
+    const cone = add(new THREE.CylinderGeometry(0.07, 0.07, 0.01, 24), darkMat, sx, DESK_Y + 0.14, 0.012);
+    cone.rotation.x = Math.PI / 2;
+  }
 
   // ── Light and shadow that tie it to the desk ──────────────────────────
   const radial = (stops: [number, string][], w = 256, h = 256) =>
@@ -437,7 +455,7 @@ export function buildRetroComputer(anisotropy: number): RetroComputer {
     THREE.NormalBlending,
     0.9
   );
-  const shadow = add(new THREE.PlaneGeometry(2.9, 3.2), shadowMat, 0, CASE_BOTTOM + 0.004, 0.05);
+  const shadow = add(new THREE.PlaneGeometry(3.6, 3.0), shadowMat, 0, DESK_Y + 0.004, -0.1);
   shadow.rotation.x = -Math.PI / 2;
   shadow.renderOrder = -2;
 
@@ -451,7 +469,7 @@ export function buildRetroComputer(anisotropy: number): RetroComputer {
     THREE.AdditiveBlending,
     0.55
   );
-  const pool = add(new THREE.PlaneGeometry(3.4, 3.4), poolMat, 0, CASE_BOTTOM + 0.006, 1.25);
+  const pool = add(new THREE.PlaneGeometry(3.4, 3.4), poolMat, 0, DESK_Y + 0.006, 1.3);
   pool.rotation.x = -Math.PI / 2;
   pool.renderOrder = -1;
 
