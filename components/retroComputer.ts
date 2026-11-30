@@ -12,9 +12,10 @@ import {SERVICES} from '@/lib/site-content';
  * hands over to the CRT channels.
  */
 
-const CREAM = 0xdcd7c9;
-const CREAM_SHADE = 0xc3bdae;
-const DARK = 0x3a3a3a;
+// Aged beige plastic, as in the hero film (not paper white)
+const CREAM = 0xb3ab9a;
+const CREAM_SHADE = 0x958e7f;
+const DARK = 0x262422;
 
 // Screen geometry
 const GLASS_W = 1.5;
@@ -26,6 +27,9 @@ const CASE_W = 1.96;
 const CASE_TOP = 0.8;
 const CASE_BOTTOM = -1.05;
 const FRONT_Z = 0.1;
+
+/** Distance from the screen centre down to the desk the computer sits on. */
+export const RETRO_BASE_DEPTH = 1.05;
 
 function roundedRectPath(
   path: THREE.Shape | THREE.Path,
@@ -258,6 +262,8 @@ export interface RetroComputer {
   /** Materials whose opacity follows the fade-in. */
   fadeMats: THREE.Material[];
   glassMat: THREE.MeshStandardMaterial;
+  /** Screen brightness (1 = normal); also drives the light it casts. */
+  setGlow: (k: number) => void;
   dispose: () => void;
 }
 
@@ -280,8 +286,8 @@ export function buildRetroComputer(anisotropy: number): RetroComputer {
     return mesh;
   };
 
-  const plastic = mat({color: CREAM, roughness: 0.62, metalness: 0.02});
-  const plasticShade = mat({color: CREAM_SHADE, roughness: 0.7, metalness: 0.02});
+  const plastic = mat({color: CREAM, roughness: 0.78, metalness: 0});
+  const plasticShade = mat({color: CREAM_SHADE, roughness: 0.82, metalness: 0});
   const darkMat = mat({color: DARK, roughness: 0.5, metalness: 0.1});
 
   // Front shell: rounded slab with the screen opening cut out, bevelled so
@@ -332,8 +338,9 @@ export function buildRetroComputer(anisotropy: number): RetroComputer {
     emissive: 0xffffff,
     emissiveMap: screenTex,
     emissiveIntensity: 1,
-    roughness: 0.12,
+    roughness: 0.3,
     metalness: 0,
+    envMapIntensity: 0.25,
   }) as THREE.MeshStandardMaterial;
   add(glassGeo, glassMat, 0, 0, -0.06);
 
@@ -388,10 +395,92 @@ export function buildRetroComputer(anisotropy: number): RetroComputer {
   kb.position.set(0, CASE_BOTTOM + 0.05, 0.62);
   group.add(kb);
 
+  // ── Light and shadow that tie it to the desk ──────────────────────────
+  const radial = (stops: [number, string][], w = 256, h = 256) =>
+    canvasTexture(
+      w,
+      h,
+      (ctx) => {
+        const g = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+        stops.forEach(([o, c]) => g.addColorStop(o, c));
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, w, h);
+      },
+      anisotropy
+    );
+  const fx = (
+    tex: THREE.Texture,
+    blending: THREE.Blending,
+    maxOpacity: number
+  ): THREE.MeshBasicMaterial => {
+    texes.push(tex);
+    const m = new THREE.MeshBasicMaterial({
+      map: tex,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending,
+      toneMapped: false,
+    });
+    m.userData.maxOpacity = maxOpacity;
+    fadeMats.push(m);
+    return m;
+  };
+
+  // Soft contact shadow under the casing and keyboard
+  const shadowMat = fx(
+    radial([
+      [0, 'rgba(0,0,0,0.85)'],
+      [0.55, 'rgba(0,0,0,0.45)'],
+      [1, 'rgba(0,0,0,0)'],
+    ]),
+    THREE.NormalBlending,
+    0.9
+  );
+  const shadow = add(new THREE.PlaneGeometry(2.9, 3.2), shadowMat, 0, CASE_BOTTOM + 0.004, 0.05);
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.renderOrder = -2;
+
+  // Screen light spilling onto the desk in front of the keyboard
+  const poolMat = fx(
+    radial([
+      [0, 'rgba(90,190,255,0.55)'],
+      [0.5, 'rgba(60,150,230,0.18)'],
+      [1, 'rgba(40,120,200,0)'],
+    ]),
+    THREE.AdditiveBlending,
+    0.55
+  );
+  const pool = add(new THREE.PlaneGeometry(3.4, 3.4), poolMat, 0, CASE_BOTTOM + 0.006, 1.25);
+  pool.rotation.x = -Math.PI / 2;
+  pool.renderOrder = -1;
+
+  // Faint phosphor haze just in front of the glass (reads as emitted light)
+  const hazeMat = fx(
+    radial([
+      [0, 'rgba(120,205,255,0.32)'],
+      [0.6, 'rgba(70,160,240,0.1)'],
+      [1, 'rgba(40,120,220,0)'],
+    ]),
+    THREE.AdditiveBlending,
+    0.5
+  );
+  add(new THREE.PlaneGeometry(2.3, 1.85), hazeMat, 0, 0, FRONT_Z + 0.03);
+
+  // The screen actually lights its surroundings: keyboard, lower bezel, desk
+  const screenLight = new THREE.PointLight(0x8fd2ff, 0, 30, 1.5);
+  screenLight.position.set(0, -0.25, 1.6);
+  group.add(screenLight);
+
   return {
     group,
     fadeMats,
     glassMat,
+    setGlow: (k: number) => {
+      glassMat.emissiveIntensity = k;
+      // Follows the screen fade-in; tuned for the 5.15 world scale
+      screenLight.intensity = 16 * k * (glassMat.opacity || 0);
+    },
     dispose: () => {
       geos.forEach((g) => g.dispose());
       texes.forEach((t) => t.dispose());
