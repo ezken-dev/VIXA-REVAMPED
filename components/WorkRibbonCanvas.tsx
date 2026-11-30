@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import {FLAGSHIP_PROJECTS, type FlagshipProject} from './ProjectDetailModal';
 import {isLite, onPerfChange, webglDpr} from '@/lib/perf';
-import {RETRO_BASE_DEPTH, buildRetroComputer} from './retroComputer';
+import {buildCrtMonitor} from './crtMonitor';
 
 interface WorkRibbonCanvasProps {
   /** Master scroll progress (0.00 -> 1.00) */
@@ -517,16 +517,20 @@ export default function WorkRibbonCanvas({
     // Lit like the room in the background video: the desk lamp up on the
     // left, cool moonlight from the window on the right, a very dim room.
     // (The work ribbon uses its own shaders, so these only shape the computer.)
-    scene.environmentIntensity = 0.16;
-    const warmLampLight = new THREE.PointLight(0xffa04a, 190, 120, 1.5);
-    warmLampLight.position.set(-27, 12, 3);
+    // Matched to the room video (tuned by rendering over it): warm desk
+    // lamp high on the left wall, cool moonlight through the blinds on the
+    // right, and a very dark blue room.
+    scene.environmentIntensity = 0.06;
+    const warmLampLight = new THREE.PointLight(0xffa65a, 240, 200, 1.5);
+    warmLampLight.position.set(-31, 15, 6);
     scene.add(warmLampLight);
 
-    const coolMoonLight = new THREE.PointLight(0x6fb8ff, 110, 120, 1.5);
-    coolMoonLight.position.set(31, 7, -9);
+    const coolMoonLight = new THREE.DirectionalLight(0x86b4ff, 1.2);
+    coolMoonLight.position.set(30, 22, -25);
     scene.add(coolMoonLight);
+    scene.add(coolMoonLight.target);
 
-    const hemiLight = new THREE.HemisphereLight(0x5a7aa6, 0x140f0b, 0.16);
+    const hemiLight = new THREE.HemisphereLight(0x2a3d5c, 0x0a0806, 0.08);
     scene.add(hemiLight);
 
     const camera = new THREE.PerspectiveCamera(
@@ -545,17 +549,17 @@ export default function WorkRibbonCanvas({
     const ribbonGroup = new THREE.Group();
     scene.add(ribbonGroup);
 
-    // The cream retro computer from the hero film (built in code, no model
-    // download). Its screen is centred on the origin so the dolly below lands
-    // exactly on the glass and hands over to the CRT channels.
+    // The grey CRT monitor, sitting on the desk in the room video and
+    // turned toward the chair on the right. Its glass is centred on the
+    // group origin so the dolly below lands exactly on the screen.
     const crtMonitorGroup = new THREE.Group();
     crtMonitorGroup.visible = false;
     scene.add(crtMonitorGroup);
-    const retro = buildRetroComputer(maxAnisotropy);
-    crtMonitorGroup.add(retro.group);
+    const crt = buildCrtMonitor(maxAnisotropy, '/media/crt-monitor.glb');
+    crtMonitorGroup.add(crt.group);
     let monitorRestY = 0;
-    // Screen faces the chair on the left (radians; 0 = facing the viewer)
-    const MONITOR_FACING = -0.5;
+    // Radians; 0 = facing the viewer, positive = turned to the right
+    const MONITOR_FACING = 0.5;
 
     // Build all 8 cards in the Work Ribbon
     const items: CardRuntimeItem[] = FLAGSHIP_PROJECTS.map((project) => {
@@ -1069,15 +1073,15 @@ export default function WorkRibbonCanvas({
           crtMonitorGroup.visible = true;
           // Phase A — Monitor Emergence (p6: 0.00 -> 0.25)
           const pA = smoothstepJS(0.0, 0.25, p6);
-          const baseScale = isPhone ? 4.0 : 5.15;
+          const baseScale = isPhone ? 1.8 : 2.3;
           const monScale = (0.94 + 0.06 * pA) * baseScale;
-          // Turned toward the empty chair on the left, like in the film
+          // Turned toward the chair on the right
           const monRotY = MONITOR_FACING - 0.08 * (1 - pA);
           // Rest it on the desk in the room video: the keyboard's front edge
           // sits ~77% down the screen (the desk top), so the screen centre
           // is that much higher. The camera dolly below aims at it.
           const deskY = (0.5 - 0.77) * 41.4;
-          const restY = deskY + RETRO_BASE_DEPTH * baseScale;
+          const restY = deskY + crt.baseDepth() * baseScale;
           monitorRestY = restY;
 
           crtMonitorGroup.scale.setScalar(monScale);
@@ -1085,8 +1089,9 @@ export default function WorkRibbonCanvas({
           crtMonitorGroup.position.set(0, restY + 0.4 * (1 - pA), 0);
 
           const monOpacity = smoothstepJS(0.01, 0.18, p6);
-          for (let i = 0; i < retro.fadeMats.length; i++) {
-            const m = retro.fadeMats[i];
+          coolMoonLight.target.position.set(0, restY, 0);
+          for (let i = 0; i < crt.fadeMats.length; i++) {
+            const m = crt.fadeMats[i];
             m.opacity = monOpacity * ((m.userData.maxOpacity as number) ?? 1);
           }
 
@@ -1096,7 +1101,7 @@ export default function WorkRibbonCanvas({
           // The camera swings round to face the angled screen while it
           // closes in, ending square-on so the channel screen takes over.
           // (The ribbon has faded out before this phase starts.)
-          const endDist = 3.46;
+          const endDist = 3.76;
           const endX = Math.sin(MONITOR_FACING) * endDist;
           const endZ = Math.cos(MONITOR_FACING) * endDist;
           camera.position.set(
@@ -1107,7 +1112,7 @@ export default function WorkRibbonCanvas({
           camera.lookAt(0, monitorRestY * pB, 0);
 
           // Screen brightens a little as we approach (never blown out)
-          retro.setGlow(1 + pB * 0.5);
+          crt.setGlow(1 + pB * 0.5);
         }
         camera.updateMatrixWorld();
 
@@ -1320,7 +1325,7 @@ export default function WorkRibbonCanvas({
         item.overlayTexture?.dispose();
         item.material.dispose();
       }
-      retro.dispose();
+      crt.dispose();
       envTexture.dispose();
       sharedGeometry.dispose();
       renderer.dispose();

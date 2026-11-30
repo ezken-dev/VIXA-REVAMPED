@@ -1305,9 +1305,14 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
           }
         } else {
           const roomOp = handoffP; // 0 -> 1 across 0.54 -> 0.59
-          const roomScale = 1.04 - handoffP * 0.04; // 1.04 -> 1.0
+          // While the camera flies into the monitor the room grows behind it
+          // (centred on the monitor), so the move reads as a real dolly
+          const dollyT = p6 <= 0.25 ? 0 : Math.min(1, (p6 - 0.25) / 0.2);
+          const dolly = dollyT * dollyT * (3 - 2 * dollyT);
+          const roomScale = 1.04 - handoffP * 0.04 + dolly * 1.1;
           roomVideoRef.current.style.visibility = 'visible';
           roomVideoRef.current.style.opacity = roomOp.toFixed(3);
+          roomVideoRef.current.style.transformOrigin = '50% 64%';
           roomVideoRef.current.style.transform = `scale(${roomScale.toFixed(
             4
           )})`;
