@@ -101,7 +101,7 @@ export default function Navbar({
                 onClick={onOpenBooking}
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full bg-white hover:bg-[#f7faf8] active:scale-[0.98] text-[#15241b] text-[13px] font-sans font-semibold shadow-[0_2px_10px_rgba(0,0,0,0.08)] transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <span>Initiate Project</span>
+                <span>Start your project</span>
                 <ArrowUpRight className="w-3.5 h-3.5 stroke-[2.25] text-[#15241b]" />
               </button>
             </div>
@@ -171,7 +171,7 @@ export default function Navbar({
                 }}
                 className="mt-1 w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-full bg-white text-[#15241b] text-xs font-semibold"
               >
-                <span>Initiate Project</span>
+                <span>Start your project</span>
                 <ArrowUpRight className="w-3.5 h-3.5" />
               </button>
             </div>

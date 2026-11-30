@@ -30,9 +30,18 @@ import {
   CRT_LOCK_S,
   STORY_SCROLL_VH,
   TRACK_HEIGHT_DVH,
+  scrollToChannel,
   scrollToStory,
   setLenis,
 } from '@/lib/story';
+import {track} from '@/lib/track';
+import {
+  canvasDpr,
+  createFrameWatchdog,
+  getPerfTier,
+  isLite,
+  onPerfChange,
+} from '@/lib/perf';
 
 interface HeroProps {
   onPhaseChange: (phase: NavSectionKey | null, isNight: boolean) => void;
@@ -56,14 +65,14 @@ const STAGE_ANCHORS: {
   {id: '04', label: 'Horizon', navKey: 'Philosophy', scrollTarget: 0.49},
 ];
 
-const HERO_EYEBROW_TEXT = 'VIXA DIGITAL AGENCY — WEB, UI/UX & AI';
+const HERO_EYEBROW_TEXT = 'VIXA — WEBSITES, VIDEO & AI FOR BUSINESS';
 const HERO_EYEBROW_GLYPHS = ['*', '/', '0', '1', '_'];
 
 // Stage 0 character strings
-const S0_LINE1 = 'Architecting';
-const S0_LINE2 = 'the future';
-const S0_LINE3_PREFIX = 'of';
-const S0_LINE3_PILL = 'intelligent web.';
+const S0_LINE1 = 'Websites';
+const S0_LINE2 = 'that bring in';
+const S0_LINE3_PREFIX = 'more';
+const S0_LINE3_PILL = 'customers.';
 const S0_FULL_TEXT = `${S0_LINE1} ${S0_LINE2} ${S0_LINE3_PREFIX} ${S0_LINE3_PILL}`;
 const S0_CHAR_STREAM =
   S0_LINE1 +
@@ -72,31 +81,31 @@ const S0_CHAR_STREAM =
   S0_LINE3_PILL.replace(/ /g, '');
 
 // Phase 1 character strings
-const P1_PART1 = 'Where interface meets';
-const P1_PART2 = 'deep architecture.';
+const P1_PART1 = 'Beautiful on the outside,';
+const P1_PART2 = 'solid underneath.';
 const P1_FULL_TEXT = `${P1_PART1} ${P1_PART2}`;
 const P1_CHAR_STREAM =
   P1_PART1.replace(/ /g, '') + P1_PART2.replace(/ /g, '');
 
 // Phase 2 character strings
-const P2_PART1 = 'Architected by';
-const P2_PILL1 = 'obsessive';
-const P2_PILL2 = 'minds.';
+const P2_PART1 = 'Made by people who';
+const P2_PILL1 = 'actually';
+const P2_PILL2 = 'care.';
 const P2_FULL_TEXT = `${P2_PART1} ${P2_PILL1} ${P2_PILL2}`;
 const P2_CHAR_STREAM =
   P2_PART1.replace(/ /g, '') + P2_PILL1 + P2_PILL2;
 
 // Phase 3 character strings
-const P3_PART1 = 'Accelerated at the speed';
-const P3_PART2 = 'of';
-const P3_PILL = 'intelligence.';
+const P3_PART1 = 'Let AI handle';
+const P3_PART2 = 'the';
+const P3_PILL = 'busywork.';
 const P3_FULL_TEXT = `${P3_PART1} ${P3_PART2} ${P3_PILL}`;
 const P3_CHAR_STREAM =
   P3_PART1.replace(/ /g, '') + P3_PART2 + P3_PILL;
 
 // Phase 4 character strings
-const P4_PART1 = 'Built for the';
-const P4_PILL = 'infinite horizon.';
+const P4_PART1 = 'Built to';
+const P4_PILL = 'grow with you.';
 const P4_FULL_TEXT = `${P4_PART1} ${P4_PILL}`;
 const P4_CHAR_STREAM =
   P4_PART1.replace(/ /g, '') + P4_PILL.replace(/ /g, '');
@@ -220,6 +229,9 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
     new Array(TOTAL_FRAMES).fill(null)
   );
   const hasAnyBitmapRef = useRef<boolean>(false);
+  // Called from the render loop when the scrub position moves, so the loader
+  // can decode the frames around it (and free the far ones on phones).
+  const decodeTickRef = useRef<(() => void) | null>(null);
 
   // Inertial scroll state (Lenis-style exponential damping for a silky cushioned stop)
   const targetScrollRef = useRef<number>(0);
@@ -257,6 +269,19 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
     const CONCURRENCY = slow ? 2 : 6;
 
     const loaded = new Uint8Array(TOTAL_FRAMES); // 0 idle, 1 in flight, 2 done
+
+    // Compressed frames are tiny (~25 KB); decoded ones are big (2–4 MB each).
+    // Phones keep only a window of decoded frames around the scroll position,
+    // so 144 frames never sit in memory at once and the tab never gets killed
+    // or stutters from memory pressure. Desktops keep them all.
+    const maxDecoded = isLite() ? 36 : TOTAL_FRAMES;
+    const decodeRadius =
+      maxDecoded >= TOTAL_FRAMES ? TOTAL_FRAMES : Math.floor(maxDecoded / 2);
+    const DECODE_CONCURRENCY = isLite() ? 2 : 4;
+    const blobs: (Blob | null)[] = new Array(TOTAL_FRAMES).fill(null);
+    const decoding = new Uint8Array(TOTAL_FRAMES);
+    let decodedCount = 0;
+    let decodeInFlight = 0;
     const levels = [12, 6, 3, 1];
     let started = false;
     let inFlight = 0;
@@ -296,16 +321,11 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
         inFlight++;
         fetch(frameUrl(set, idx))
           .then((r) => (r.ok ? r.blob() : Promise.reject(r.status)))
-          .then((b) => createImageBitmap(b))
-          .then((bmp) => {
-            if (cancelled) {
-              bmp.close();
-              return;
-            }
-            framesRef.current[idx] = bmp;
-            hasAnyBitmapRef.current = true;
-            lastFrameIndexDrawnRef.current = -1;
+          .then((b) => {
+            if (cancelled) return;
+            blobs[idx] = b;
             loaded[idx] = 2;
+            pumpDecode();
           })
           .catch(() => {
             loaded[idx] = 2; // skip a broken frame; neighbours cover it
@@ -316,6 +336,73 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
           });
       }
     };
+
+    // Free the decoded frames furthest from the viewer once over budget.
+    const evict = () => {
+      const frames = framesRef.current;
+      const cur = currentFrame();
+      while (decodedCount > maxDecoded) {
+        let far = -1;
+        let farD = -1;
+        for (let i = 0; i < TOTAL_FRAMES; i++) {
+          if (!frames[i]) continue;
+          const d = Math.abs(i - cur);
+          if (d > farD) {
+            farD = d;
+            far = i;
+          }
+        }
+        if (far < 0) break;
+        frames[far]?.close();
+        frames[far] = null;
+        decodedCount--;
+      }
+    };
+
+    // Decode (off the main thread) the downloaded frames nearest the viewer.
+    const pumpDecode = () => {
+      if (cancelled) return;
+      const frames = framesRef.current;
+      const cur = currentFrame();
+      while (decodeInFlight < DECODE_CONCURRENCY) {
+        let best = -1;
+        let bestD = Infinity;
+        for (let i = 0; i < TOTAL_FRAMES; i++) {
+          if (!blobs[i] || frames[i] || decoding[i]) continue;
+          const d = Math.abs(i - cur);
+          if (d <= decodeRadius && d < bestD) {
+            bestD = d;
+            best = i;
+          }
+        }
+        if (best < 0) return;
+        const idx = best;
+        const blob = blobs[idx] as Blob;
+        decoding[idx] = 1;
+        decodeInFlight++;
+        createImageBitmap(blob)
+          .then((bmp) => {
+            if (cancelled || framesRef.current[idx]) {
+              bmp.close();
+              return;
+            }
+            framesRef.current[idx] = bmp;
+            decodedCount++;
+            hasAnyBitmapRef.current = true;
+            lastFrameIndexDrawnRef.current = -1;
+            evict();
+          })
+          .catch(() => {
+            blobs[idx] = null; // undecodable; neighbours cover it
+          })
+          .finally(() => {
+            decoding[idx] = 0;
+            decodeInFlight--;
+            pumpDecode();
+          });
+      }
+    };
+    decodeTickRef.current = pumpDecode;
 
     const start = () => {
       if (started || cancelled) return;
@@ -333,6 +420,7 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
     const currentFrames = framesRef.current;
     return () => {
       cancelled = true;
+      decodeTickRef.current = null;
       window.clearTimeout(timer);
       window.removeEventListener('scroll', onEarlyScroll);
       window.removeEventListener('wheel', onEarlyScroll);
@@ -362,12 +450,18 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
     let rafId: number;
     let lastTime = performance.now();
 
+    // The canvas is sized in CSS to the *large* viewport (100lvh), so phone
+    // address bars sliding in and out never resize it mid-scroll. Its pixel
+    // ratio follows the source frames: extra pixels would add no detail.
     const syncCanvasSize = () => {
       const canvas = canvasRef.current;
       if (!canvas) return;
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const targetW = Math.round(window.innerWidth * dpr);
-      const targetH = Math.round(window.innerHeight * dpr);
+      const cssW = canvas.clientWidth || window.innerWidth;
+      const cssH = canvas.clientHeight || window.innerHeight;
+      const portrait = cssW < 900 && cssW / cssH < 0.75;
+      const dpr = canvasDpr(cssW, portrait ? 540 : 1280);
+      const targetW = Math.round(cssW * dpr);
+      const targetH = Math.round(cssH * dpr);
       if (canvas.width !== targetW || canvas.height !== targetH) {
         canvas.width = targetW;
         canvas.height = targetH;
@@ -419,6 +513,16 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
     window.addEventListener('resize', syncCanvasSize, {passive: true});
     window.addEventListener('scroll', handleScroll, {passive: true});
 
+    // Expensive per-frame effects (animated text blur) only on full-tier
+    // devices; a struggling device is switched to lite automatically.
+    let allowBlur = getPerfTier() === 'full';
+    const offPerf = onPerfChange(() => {
+      allowBlur = getPerfTier() === 'full';
+      syncCanvasSize();
+    });
+    const watchdog = createFrameWatchdog();
+    let lastDecodeFrame = -1;
+
     const l1Len = S0_LINE1.length;
     const l2Len = S0_LINE2.replace(/ /g, '').length;
     const l1End = l1Len;
@@ -432,7 +536,8 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
       }
       const mountElapsed = now - mountStartRef.current;
 
-      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      const rawDtMs = now - lastTime;
+      const dt = Math.min(0.05, Math.max(0.001, rawDtMs / 1000));
       lastTime = now;
 
       // Advance Lenis in this same frame, then read the eased position.
@@ -449,6 +554,7 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
       const s = clamp01(yNow / Math.max(1, STORY_SCROLL_VH * unit));
       const scrollVelocity = (s - current) / dt;
       smoothScrollRef.current = s;
+      watchdog.sample(rawDtMs, Math.abs(yNow - rawY) > 0.5 || s !== current);
       channelTimeRef.current =
         yNow / Math.max(1, unit) - CRT_LOCK_S * STORY_SCROLL_VH;
 
@@ -470,7 +576,7 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
         const dayBlur = (sunsetT * 6).toFixed(2);
         const dayScale = (1 + sunsetT * 0.03).toFixed(4);
         dayLayerRef.current.style.filter =
-          sunsetT > 0.005 ? `blur(${dayBlur}px)` : 'none';
+          allowBlur && sunsetT > 0.005 ? `blur(${dayBlur}px)` : 'none';
         dayLayerRef.current.style.transform = `scale(${dayScale})`;
         dayLayerRef.current.style.pointerEvents =
           dayOpacity < 0.05 ? 'none' : 'auto';
@@ -652,6 +758,11 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
       // ─────────────────────────────────────────────────────────────────────
       const scrubProgress = clamp01((s - 0.08) / 0.46);
       const exactFrame = scrubProgress * (TOTAL_FRAMES - 1);
+      const roundedFrame = Math.round(exactFrame);
+      if (roundedFrame !== lastDecodeFrame) {
+        lastDecodeFrame = roundedFrame;
+        decodeTickRef.current?.();
+      }
 
       const canvas = canvasRef.current;
       if (
@@ -777,7 +888,9 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
 
           phase1Ref.current.style.opacity = containerOp.toFixed(3);
           phase1Ref.current.style.filter =
-            containerBlur > 0.15 ? `blur(${containerBlur.toFixed(2)}px)` : 'none';
+            allowBlur && containerBlur > 0.15
+              ? `blur(${containerBlur.toFixed(2)}px)`
+              : 'none';
 
           const exitT = p1 > 0.72 ? smoothstep((p1 - 0.72) / 0.28) : 0;
           for (let i = 0; i < p1Vectors.length; i++) {
@@ -869,7 +982,7 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
             1
           )}px, 0)`;
           phase2DockRef.current.style.filter =
-            dockBlur > 0.15 ? `blur(${dockBlur.toFixed(2)}px)` : 'none';
+            allowBlur && dockBlur > 0.15 ? `blur(${dockBlur.toFixed(2)}px)` : 'none';
 
           const curtainExit = p2 > 0.75 ? smoothstep((p2 - 0.75) / 0.25) : 0;
 
@@ -977,7 +1090,7 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
           phase3Ref.current.style.opacity = op.toFixed(3);
           phase3Ref.current.style.transform = `scale(${zoomScale.toFixed(4)})`;
           phase3Ref.current.style.filter =
-            bl > 0.15 ? `blur(${bl.toFixed(2)}px)` : 'none';
+            allowBlur && bl > 0.15 ? `blur(${bl.toFixed(2)}px)` : 'none';
 
           const radialOut = p3 > 0.72 ? smoothstep((p3 - 0.72) / 0.28) : 0;
 
@@ -1086,7 +1199,7 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
           if (phase4HeadingRef.current) {
             const bl = (1 - e) * 12 + handoffP * 8;
             phase4HeadingRef.current.style.filter =
-              bl > 0.15 ? `blur(${bl.toFixed(2)}px)` : 'none';
+              allowBlur && bl > 0.15 ? `blur(${bl.toFixed(2)}px)` : 'none';
           }
 
           if (p4PinwheelRef.current) {
@@ -1328,6 +1441,7 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
     return () => {
       window.removeEventListener('resize', syncCanvasSize);
       window.removeEventListener('scroll', handleScroll);
+      offPerf();
       cancelAnimationFrame(rafId);
       ro?.disconnect();
       lenis?.destroy();
@@ -1379,8 +1493,8 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
     <section
       id="hero"
       ref={trackRef}
-      style={{height: `${TRACK_HEIGHT_DVH}dvh`}}
-      className="w-full relative select-none bg-[#05070e]"
+      style={{'--track-vh': TRACK_HEIGHT_DVH} as React.CSSProperties}
+      className="story-track w-full relative select-none bg-[#05070e]"
     >
       {/* Single Unified Sticky Viewport Stage (Zero Vertical Seam Across All Stages 0–6) */}
       <div className="sticky top-0 h-[100dvh] w-full overflow-hidden flex items-center justify-center bg-[#05070e]">
@@ -1413,7 +1527,7 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
           <canvas
             ref={canvasRef}
             aria-label="Nighttime scrollytelling journey zooming into the vintage computer, developer room, AI code warp, and night meadow"
-            className="z-0 absolute inset-0 w-full h-full block pointer-events-none"
+            className="story-canvas z-0 absolute inset-x-0 top-0 w-full block pointer-events-none"
           />
 
           {/* Subtle Nighttime Contrast Vignette */}
@@ -1460,7 +1574,7 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
               <div className="max-w-[660px] flex flex-col items-start text-left">
                 <div
                   aria-label={HERO_EYEBROW_TEXT}
-                  className="font-mono text-[11px] sm:text-xs font-medium tracking-[0.18em] uppercase text-[#e8f2e6]/95 drop-shadow-[0_1px_6px_rgba(12,26,16,0.45)] mb-4"
+                  className="font-mono text-[11px] sm:text-xs font-medium tracking-[0.18em] uppercase text-[#e8f2e6]/95 [text-shadow:0_1px_6px_rgba(12,26,16,0.45)] mb-4"
                 >
                   <span ref={s0EyebrowRef} aria-hidden="true">
                     {HERO_EYEBROW_TEXT}
@@ -1469,7 +1583,7 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
 
                 <h1
                   aria-label={S0_FULL_TEXT}
-                  className="flex flex-col items-start text-[#fbfdf9] drop-shadow-[0_2px_18px_rgba(12,26,16,0.38)]"
+                  className="flex flex-col items-start text-[#fbfdf9] [text-shadow:0_2px_18px_rgba(12,26,16,0.38)]"
                 >
                   <span
                     aria-hidden="true"
@@ -1532,13 +1646,13 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
                   </span>
                 </h1>
 
-                <p className="mt-5 font-sans text-sm sm:text-base md:text-[16.5px] font-normal text-[#f2f7f0]/95 leading-[1.65] max-w-[48ch] drop-shadow-[0_1px_10px_rgba(12,26,16,0.42)]">
-                  Vixa builds high-performance digital ecosystems. From immersive
-                  UI/UX web development to custom AI integrations, we scale your
-                  business with intelligent solutions.
+                <p className="mt-5 [@media(max-height:720px)]:mt-3 font-sans text-sm sm:text-base md:text-[16.5px] font-normal text-[#f2f7f0]/95 leading-[1.65] max-w-[48ch] [text-shadow:0_1px_10px_rgba(12,26,16,0.42)]">
+                  Custom websites, reels and AI tools for restaurants, shops and
+                  growing businesses. Fixed prices, live in 7 to 45 days, and you
+                  own everything.
                 </p>
 
-                <div className="mt-8 flex flex-wrap items-center gap-3.5">
+                <div className="mt-8 [@media(max-height:720px)]:mt-5 flex flex-wrap items-center gap-3.5">
                   <button
                     type="button"
                     onMouseMove={handleMagneticMove}
@@ -1546,7 +1660,7 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
                     onClick={() => onOpenBooking('Full-Stack Ecosystem')}
                     className="inline-flex items-center gap-2 px-6 py-3.5 rounded-full bg-white hover:bg-[#f6faf7] active:scale-[0.98] text-[#15241b] text-xs sm:text-[13.5px] font-semibold shadow-[0_10px_28px_-6px_rgba(12,26,16,0.3)] transition-transform duration-150 whitespace-nowrap shrink-0 cursor-pointer"
                   >
-                    <span>Initiate Project</span>
+                    <span>Start your project</span>
                     <ArrowUpRight className="w-4 h-4 stroke-[2.25] text-[#15241b]" />
                   </button>
 
@@ -1558,11 +1672,30 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
                     onClick={() => scrollToRatio(0.62)}
                     className="px-6 py-3.5 text-white text-xs sm:text-[13.5px] font-medium whitespace-nowrap shrink-0"
                   >
-                    <span className="inline-flex items-center gap-2.5 drop-shadow-[0_1px_4px_rgba(0,0,0,0.32)]">
+                    <span className="inline-flex items-center gap-2.5 [text-shadow:0_1px_4px_rgba(0,0,0,0.32)]">
                       <Play className="w-3.5 h-3.5 text-white fill-white stroke-[2]" />
-                      <span>Explore Flagship Works</span>
+                      <span>See our work</span>
                     </span>
                   </LiquidGlassSurface>
+                </div>
+
+                {/* Proof + shortcut for visitors who want the price first */}
+                <div className="mt-5 [@media(max-height:720px)]:mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 font-sans text-[12.5px] sm:text-[13.5px] text-[#f2f7f0]/90 [text-shadow:0_1px_8px_rgba(12,26,16,0.55)]">
+                  <span className="hidden sm:inline">
+                    8 projects shipped · Fixed prices · Live in 7–45 days
+                  </span>
+                  <span className="sm:hidden">Fixed prices · Live in 7–45 days</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      track('view_pricing', {location: 'hero'});
+                      scrollToChannel('pricing');
+                    }}
+                    className="inline-flex items-center gap-1 font-semibold text-white underline underline-offset-4 decoration-white/50 hover:decoration-white cursor-pointer"
+                  >
+                    See prices
+                    <ArrowUpRight className="w-3.5 h-3.5 rotate-90" aria-hidden="true" />
+                  </button>
                 </div>
               </div>
             </div>
@@ -1571,10 +1704,10 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
               type="button"
               onClick={() => scrollToRatio(0.13)}
               aria-label="Scroll down to start the storytelling journey"
-              className="absolute bottom-7 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1.5 text-white/90 hover:text-white transition-colors cursor-pointer"
+              className="absolute bottom-7 left-1/2 -translate-x-1/2 [@media(max-height:720px)]:hidden flex flex-col items-center gap-1.5 text-white/90 hover:text-white transition-colors cursor-pointer"
             >
-              <span className="text-[11px] font-sans font-medium tracking-[0.18em] uppercase drop-shadow-[0_1px_4px_rgba(0,0,0,0.5)]">
-                Scroll to Dive In
+              <span className="text-[11px] font-sans font-medium tracking-[0.18em] uppercase [text-shadow:0_1px_4px_rgba(0,0,0,0.5)]">
+                Scroll to see how
               </span>
               <ChevronDown className="w-4 h-4 animate-bounce drop-shadow-[0_1px_4px_rgba(0,0,0,0.5)]" />
             </button>
@@ -1595,13 +1728,13 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
               aria-hidden="true"
               className="absolute -inset-12 -z-10 bg-[radial-gradient(circle_at_30%_50%,rgba(4,9,18,0.72)_0%,rgba(4,9,18,0.32)_54%,transparent_78%)] pointer-events-none"
             />
-            <div className="font-mono text-[11px] tracking-[0.2em] uppercase text-[#38bdf8] mb-3 drop-shadow-[0_2px_10px_rgba(0,210,255,0.35)]">
-              01 // BEYOND THE SURFACE
+            <div className="font-mono text-[11px] tracking-[0.2em] uppercase text-[#38bdf8] mb-3 [text-shadow:0_2px_10px_rgba(0,210,255,0.35)]">
+              01 // MORE THAN A PRETTY PAGE
             </div>
 
             <h2
               aria-label={P1_FULL_TEXT}
-              className="text-3xl sm:text-5xl md:text-[3.5rem] font-sans font-medium tracking-[-0.03em] text-white leading-[1.08] mb-4 drop-shadow-[0_4px_24px_rgba(0,0,0,0.75)]"
+              className="text-3xl sm:text-5xl md:text-[3.5rem] font-sans font-medium tracking-[-0.03em] text-white leading-[1.08] mb-4 [text-shadow:0_4px_24px_rgba(0,0,0,0.75)]"
             >
               <SplitWords
                 text={P1_PART1}
@@ -1634,10 +1767,10 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
               </span>
             </h2>
 
-            <p className="font-sans text-sm sm:text-base md:text-lg text-slate-200/90 leading-relaxed max-w-lg drop-shadow-[0_2px_14px_rgba(0,0,0,0.85)]">
-              A sunlit interface is only the first impression. We step through
-              the glass to engineer the high-performance systems powering your
-              digital ecosystem.
+            <p className="font-sans text-sm sm:text-base md:text-lg text-slate-200/90 leading-relaxed max-w-lg [text-shadow:0_2px_14px_rgba(0,0,0,0.85)]">
+              Good design gets you noticed. Fast loading, clean code and Google
+              setup are what keep customers coming back, and keep your site
+              working for years.
             </p>
           </div>
 
@@ -1648,7 +1781,7 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
             className="fixed inset-x-0 bottom-5 sm:bottom-7 mx-auto w-[94%] max-w-3xl text-center backdrop-blur-xl bg-[#050912]/72 border border-white/15 rounded-3xl px-5 sm:px-8 py-4 sm:py-5 shadow-[0_20px_50px_rgba(0,0,0,0.75)]"
           >
             <div className="flex flex-wrap items-center justify-center gap-2 font-mono text-[10px] sm:text-[11px] tracking-[0.2em] uppercase text-sky-300/90 mb-2">
-              <span>02 // HUMAN INGENUITY × SYSTEM LOGIC</span>
+              <span>02 // A SMALL, HANDS-ON TEAM</span>
               <AsteriskGlyph ref={p2AsteriskRef} className="w-4 h-4" />
             </div>
 
@@ -1689,11 +1822,11 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
 
             <p className="font-sans text-xs sm:text-sm md:text-[15px] text-slate-200/90 leading-relaxed max-w-2xl mx-auto">
               <span ref={p2LeftBodyRef} className="inline-block">
-                UI/UX architects and systems engineers working in lockstep—
+                Designers and developers working side by side,
               </span>{' '}
               <span ref={p2RightBodyRef} className="inline-block">
-                crafting resilient, custom codebases designed around how your
-                business actually operates.
+                building around how your business really runs, not around a
+                template.
               </span>
             </p>
 
@@ -1704,7 +1837,7 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
                   className="w-1.5 h-1.5 rounded-full bg-[#ff7a59] shadow-[0_0_8px_#ff7a59]"
                 />
                 <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-amber-100/95">
-                  UI/UX &amp; Product Strategy
+                  Design &amp; Branding
                 </span>
               </div>
 
@@ -1714,7 +1847,7 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
                   className="w-1.5 h-1.5 rounded-full bg-[#00e5a3] shadow-[0_0_8px_#00e5a3]"
                 />
                 <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-emerald-100/95">
-                  Full-Stack &amp; Custom Systems
+                  Websites, Shops &amp; Systems
                 </span>
               </div>
             </div>
@@ -1727,12 +1860,12 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
             className="fixed inset-0 flex flex-col items-center justify-center text-center px-6 bg-[radial-gradient(circle_at_center,rgba(5,10,20,0.68)_0%,transparent_65%)]"
           >
             <div className="border border-[#00d2ff]/45 bg-[#00d2ff]/12 text-[#7ce8ff] rounded-full px-4 py-1 font-mono text-xs tracking-[0.2em] uppercase mb-4 shadow-[0_0_25px_rgba(0,210,255,0.35)]">
-              03 // NEURAL ACCELERATION
+              03 // AI THAT SAVES YOU TIME
             </div>
 
             <h2
               aria-label={P3_FULL_TEXT}
-              className="text-3xl sm:text-5xl md:text-6xl font-sans font-medium tracking-tight text-white leading-[1.08] mb-4 drop-shadow-[0_0_35px_rgba(0,210,255,0.5)] max-w-3xl flex flex-wrap items-center justify-center gap-x-2.5 gap-y-2"
+              className="text-3xl sm:text-5xl md:text-6xl font-sans font-medium tracking-tight text-white leading-[1.08] mb-4 [text-shadow:0_0_35px_rgba(0,210,255,0.5)] max-w-3xl flex flex-wrap items-center justify-center gap-x-2.5 gap-y-2"
             >
               <SplitWords
                 text={P3_PART1}
@@ -1762,10 +1895,10 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
               </span>
             </h2>
 
-            <p className="font-sans text-sm sm:text-base md:text-lg max-w-lg text-slate-200/90 leading-relaxed drop-shadow-[0_2px_16px_rgba(0,0,0,0.85)]">
-              We embed custom AI agents, automated pipelines, and real-time
-              intelligence directly into your stack—turning complex workflows
-              into instant execution.
+            <p className="font-sans text-sm sm:text-base md:text-lg max-w-lg text-slate-200/90 leading-relaxed [text-shadow:0_2px_16px_rgba(0,0,0,0.85)]">
+              Chat assistants that answer customers at 2am, and automations
+              that take orders and send your reports, so your team gets hours
+              back every week.
             </p>
           </div>
 
@@ -1780,13 +1913,13 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
               className="absolute inset-0 -z-10 bg-[radial-gradient(circle_at_50%_42%,rgba(4,8,16,0.58)_0%,transparent_64%)] pointer-events-none"
             />
             <div className="font-mono text-[11px] tracking-[0.2em] uppercase text-sky-300/90 mb-3">
-              04 // BOUNDLESS SCALE
+              04 // READY WHEN YOU ARE
             </div>
 
             <h2
               ref={phase4HeadingRef}
               aria-label={P4_FULL_TEXT}
-              className="text-4xl sm:text-6xl md:text-7xl font-sans font-light tracking-tight text-white leading-[1.06] mb-4 drop-shadow-[0_4px_28px_rgba(0,0,0,0.75)] flex flex-wrap items-center justify-center gap-x-3 gap-y-2"
+              className="text-4xl sm:text-6xl md:text-7xl font-sans font-light tracking-tight text-white leading-[1.06] mb-4 [text-shadow:0_4px_28px_rgba(0,0,0,0.75)] flex flex-wrap items-center justify-center gap-x-3 gap-y-2"
             >
               <SplitWords
                 text={P4_PART1}
@@ -1812,9 +1945,9 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
               </span>
             </h2>
 
-            <p className="font-sans max-w-xl text-white/85 text-base md:text-lg leading-relaxed mb-8 drop-shadow-[0_2px_16px_rgba(0,0,0,0.8)]">
-              A future-proof digital presence engineered to evolve, scale, and
-              lead. Ready to build what comes next?
+            <p className="font-sans max-w-xl text-white/85 text-base md:text-lg leading-relaxed mb-8 [text-shadow:0_2px_16px_rgba(0,0,0,0.8)]">
+              Start with one page, then add a shop, bookings or AI when you
+              need them. Fixed price, no surprises. Ready to talk?
             </p>
 
             <div
@@ -1828,7 +1961,7 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
                 onClick={() => onOpenBooking('Full-Stack Ecosystem')}
                 className="inline-flex items-center gap-2 px-7 py-3.5 rounded-full bg-white hover:bg-[#f6faf7] active:scale-[0.98] text-[#15241b] text-xs sm:text-sm font-semibold shadow-[0_10px_30px_rgba(0,0,0,0.45)] transition-transform duration-150 whitespace-nowrap cursor-pointer"
               >
-                <span>Initiate Project</span>
+                <span>Start your project</span>
                 <ArrowUpRight className="w-4 h-4 stroke-[2.25] text-[#15241b]" />
               </button>
 
@@ -1845,8 +1978,8 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
                   onClick={() => scrollToRatio(0.62)}
                   className="px-7 py-3.5 text-white text-xs sm:text-sm font-medium whitespace-nowrap"
                 >
-                  <span className="inline-flex items-center gap-2 drop-shadow-[0_1px_4px_rgba(0,0,0,0.4)]">
-                    <span>Explore Our Work</span>
+                  <span className="inline-flex items-center gap-2 [text-shadow:0_1px_4px_rgba(0,0,0,0.4)]">
+                    <span>See our work</span>
                   </span>
                 </LiquidGlassSurface>
               </div>
@@ -1876,13 +2009,13 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
             ref={s5HeaderRef}
             className="absolute top-24 inset-x-0 px-6 flex flex-col items-center text-center pointer-events-none transition-opacity duration-150"
           >
-            <div className="font-mono text-[10px] sm:text-[11px] tracking-[0.22em] uppercase text-[#38bdf8] mb-1.5 drop-shadow-[0_2px_10px_rgba(0,210,255,0.35)]">
+            <div className="font-mono text-[10px] sm:text-[11px] tracking-[0.22em] uppercase text-[#38bdf8] mb-1.5 [text-shadow:0_2px_10px_rgba(0,210,255,0.35)]">
               {S5_EYEBROW}
             </div>
 
             <h2
               aria-label={S5_FULL_HEADLINE}
-              className="text-2xl sm:text-4xl md:text-[2.75rem] font-sans font-medium tracking-[-0.03em] text-white text-center leading-[1.08] flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 drop-shadow-[0_4px_24px_rgba(0,0,0,0.65)]"
+              className="text-2xl sm:text-4xl md:text-[2.75rem] font-sans font-medium tracking-[-0.03em] text-white text-center leading-[1.08] flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 [text-shadow:0_4px_24px_rgba(0,0,0,0.65)]"
             >
               <SplitWords
                 text={S5_PART1}
@@ -1986,7 +2119,7 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
               roundedClass="rounded-[28px]"
               className="p-5 sm:p-7 text-white w-full"
             >
-              <div className="w-full drop-shadow-[0_1px_6px_rgba(10,24,14,0.45)]">
+              <div className="w-full [text-shadow:0_1px_6px_rgba(10,24,14,0.45)]">
                 <div className="flex items-center justify-between gap-4 mb-4">
                   <div>
                     <div className="font-mono text-[11px] font-medium uppercase tracking-[0.2em] text-[#7ce8ff]">
@@ -2011,7 +2144,8 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
 
                 <div className="relative aspect-video w-full rounded-2xl overflow-hidden border border-white/40 shadow-inner bg-black">
                   <video
-                    src="/assets/aistudio/Scroll_Animation_b9c5da2e.mp4"
+                    src="/media/workreel.mp4"
+                    poster="/media/workreel.webp"
                     autoPlay
                     loop
                     controls

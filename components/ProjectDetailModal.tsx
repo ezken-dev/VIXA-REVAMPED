@@ -39,7 +39,7 @@ export const FLAGSHIP_PROJECTS: FlagshipProject[] = [
     shortDescription:
       'Custom AI chatbot concierge and high-availability server architecture engineered for enterprise scale.',
     overview:
-      'N&I Group required a full-scale corporate platform remaster capable of guiding enterprise clients in real time while maintaining fault-tolerant global performance. Vixa architected a bespoke AI concierge paired with a multi-region server infrastructure designed for zero-downtime resilience.',
+      'N&I Group required a full-scale corporate platform remaster capable of guiding enterprise clients in real time while staying fast and reliable. Vixa architected a bespoke AI concierge paired with reliable hosting set up for fast pages and safe, no-downtime updates.',
     videoPath: 'aaaf/living-portrait-hero',
     posterId: 'hf_20261031_044539_b7fde132-8c25-4dda-ab05-4e4be99bf3d3',
     aspect: 1.745,
@@ -47,12 +47,12 @@ export const FLAGSHIP_PROJECTS: FlagshipProject[] = [
       {
         title: 'Custom AI Concierge',
         detail:
-          'Domain-trained conversational agent delivering instant enterprise routing and synthesis.',
+          'An assistant trained on the company’s own content that answers and routes enquiries instantly.',
       },
       {
-        title: '99.99% Uptime Architecture',
+        title: 'Reliable Hosting',
         detail:
-          'High-availability server cluster with edge caching and zero-downtime releases.',
+          'Cached, monitored hosting with updates that never take the site offline.',
       },
       {
         title: 'Full Platform Remaster',
@@ -80,13 +80,13 @@ export const FLAGSHIP_PROJECTS: FlagshipProject[] = [
     shortDescription:
       'Accessible humanitarian web platform and cohesive brand system built for global donor impact.',
     overview:
-      'Higher Purpose Foundation needed a digital presence that translated complex global initiatives into an emotionally resonant, effortless donor journey. Vixa crafted a WCAG AAA accessible design system with fluid storytelling motion and frictionless contribution flows.',
+      'Higher Purpose Foundation needed a digital presence that translated complex global initiatives into an emotionally resonant, effortless donor journey. Vixa crafted an accessibility-first design system with fluid storytelling motion and frictionless contribution flows.',
     videoPath: 'aaaf/mossline-hero',
     posterId: 'hf_20261106_032528_99eb9a00-a553-40b6-8b97-017e918971c6',
     aspect: 1.7,
     highlights: [
       {
-        title: 'WCAG AAA Accessible UI',
+        title: 'Accessible by Design',
         detail:
           'High-contrast typographic hierarchy and inclusive navigation across all devices.',
       },
@@ -98,7 +98,7 @@ export const FLAGSHIP_PROJECTS: FlagshipProject[] = [
       {
         title: 'Donor Conversion Engine',
         detail:
-          'Streamlined recurring contribution architecture that lifted donor retention.',
+          'A simple recurring-donation flow designed to keep supporters giving.',
       },
     ],
     capabilities: ['UI/UX Architecture', 'Brand Identity', 'Interactive Motion'],
@@ -121,7 +121,7 @@ export const FLAGSHIP_PROJECTS: FlagshipProject[] = [
     shortDescription:
       'Partner finance tracking application with real-time sync, smart split ledgers, and tactile dark-mode clarity.',
     overview:
-      'DuoFinance reimagines how couples and household partners manage shared wealth and recurring expenses. Vixa engineered a sub-second synchronized financial web application featuring proportional income splits, automated forecasting, and an obsidian glass interface.',
+      'DuoFinance reimagines how couples and household partners manage shared wealth and recurring expenses. Vixa engineered a real-time synchronized financial web application featuring proportional income splits, automated forecasting, and an obsidian glass interface.',
     videoPath: 'aaaf/fernhollow',
     posterId: 'hf_20261103_061637_11907771-15ce-494b-81a4-9051861d6ce5',
     aspect: 1.735,
@@ -129,7 +129,7 @@ export const FLAGSHIP_PROJECTS: FlagshipProject[] = [
       {
         title: 'Real-Time Partner Sync',
         detail:
-          'Optimistic state synchronization keeping both partners aligned in under 50ms.',
+          'Instant updates so both partners always see the same numbers.',
       },
       {
         title: 'Smart Split Ledger',
@@ -162,7 +162,7 @@ export const FLAGSHIP_PROJECTS: FlagshipProject[] = [
     shortDescription:
       'Bespoke fashion lookbook and high-conversion commerce platform with fluid editorial transitions.',
     overview:
-      'Liora sought a tactile digital flagship that felt like flipping through an atelier lookbook while maintaining sub-second checkout speed. Vixa engineered a custom headless commerce architecture with choreographed motion, dynamic sizing intelligence, and zero-layout-shift media delivery.',
+      'Liora sought a tactile digital flagship that felt like flipping through an atelier lookbook while keeping checkout quick. Vixa engineered a custom headless commerce architecture with choreographed motion, dynamic sizing intelligence, and zero-layout-shift media delivery.',
     videoPath: 'aaaf/vell-lookbook',
     posterId: 'hf_20261102_044911_1ad79156-a8dc-475a-8891-8408a9b61d20',
     aspect: 1.837,
@@ -175,12 +175,12 @@ export const FLAGSHIP_PROJECTS: FlagshipProject[] = [
       {
         title: 'AI Fit & Sizing Advisor',
         detail:
-          'Personalized garment measurements and drape recommendations reducing return rates.',
+          'Personalised size and fit suggestions to help shoppers pick right the first time.',
       },
       {
-        title: 'Sub-Second Edge Checkout',
+        title: 'Fast Checkout',
         detail:
-          'Global edge-cached storefront and optimistic cart state engineered for peak drop traffic.',
+          'Cached storefront and a responsive cart built to handle launch-day traffic.',
       },
     ],
     capabilities: ['Headless Commerce', 'Editorial Motion', 'AI Sizing'],
@@ -203,7 +203,7 @@ export const FLAGSHIP_PROJECTS: FlagshipProject[] = [
     shortDescription:
       'Custom moderation and leveling AI bot engineered with Node.js and high-throughput SQLite persistence.',
     overview:
-      'Club EZ needed an autonomous governance and engagement engine capable of moderating thousands of concurrent community messages while rewarding active members. Vixa built a low-latency Node.js and WAL-mode SQLite architecture powered by context-aware Gemini AI moderation.',
+      'Club EZ needed an autonomous governance and engagement engine capable of moderating a busy community around the clock while rewarding active members. Vixa built a low-latency Node.js and WAL-mode SQLite architecture powered by context-aware Gemini AI moderation.',
     videoPath: 'aaaf/vasari-vhs-hero',
     posterId: 'hf_20261029_012401_8f947ed0-7b82-47d6-bdcd-b1ce1af0bf5f',
     aspect: 1.526,
@@ -211,12 +211,12 @@ export const FLAGSHIP_PROJECTS: FlagshipProject[] = [
       {
         title: 'Gemini AI Auto-Moderation',
         detail:
-          'Context-aware safety filter that quarantines spam and toxicity in milliseconds.',
+          'Context-aware filter that catches spam and toxic messages automatically.',
       },
       {
         title: 'Node.js + SQLite Engine',
         detail:
-          'Zero-latency WAL-mode persistence handling over a million daily community events.',
+          'Lightweight WAL-mode SQLite storage that keeps the bot quick under load.',
       },
       {
         title: 'Automated XP & Leveling',
@@ -244,7 +244,7 @@ export const FLAGSHIP_PROJECTS: FlagshipProject[] = [
     shortDescription:
       'Semantic exam preparation engine with instant vector indexing and adaptive spaced-repetition workflows.',
     overview:
-      'Search Exam Essentials empowers students and medical professionals to query thousands of complex syllabus topics in milliseconds. Vixa architected a hybrid vector-keyword search engine paired with an adaptive study interface that pinpoints knowledge gaps automatically.',
+      'Search Exam Essentials empowers students and medical professionals to search complex syllabus topics instantly. Vixa architected a hybrid vector-keyword search engine paired with an adaptive study interface that pinpoints knowledge gaps automatically.',
     videoPath: 'aaaf/lumen-roof-hero',
     posterId: 'hf_20261102_041507_8e9c2d22-8be2-4652-8bbe-1f4556ea463a',
     aspect: 1.658,
@@ -252,7 +252,7 @@ export const FLAGSHIP_PROJECTS: FlagshipProject[] = [
       {
         title: 'Hybrid Semantic Search',
         detail:
-          'Sub-20ms vector + lexical retrieval across tens of thousands of verified exam questions.',
+          'Meaning-based plus keyword search across a large bank of exam questions.',
       },
       {
         title: 'Adaptive Spaced Repetition',
@@ -342,9 +342,9 @@ export const FLAGSHIP_PROJECTS: FlagshipProject[] = [
           'Live velocity tracking, milestone forecasting, and multi-workspace role permissions.',
       },
       {
-        title: 'Zero-Latency Command Palette',
+        title: 'Keyboard Command Palette',
         detail:
-          'Instant keyboard navigation across thousands of client records and deliverables.',
+          'Jump to any client, task or deliverable from the keyboard.',
       },
     ],
     capabilities: ['Enterprise CRM', 'AI Workflow Automation', 'RBAC Security'],

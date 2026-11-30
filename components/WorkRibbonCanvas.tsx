@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import {FLAGSHIP_PROJECTS, type FlagshipProject} from './ProjectDetailModal';
+import {isLite, onPerfChange, webglDpr} from '@/lib/perf';
 
 interface WorkRibbonCanvasProps {
   /** Master scroll progress (0.00 -> 1.00) */
@@ -550,7 +551,8 @@ export default function WorkRibbonCanvas({
     })();
 
     const renderer = new THREE.WebGLRenderer({
-      antialias: !isSoftwareGl,
+      // Phones render at 1.5× already, where MSAA costs a lot and adds little
+      antialias: !isSoftwareGl && !isLite(),
       alpha: true,
       powerPreference: 'high-performance',
     });
@@ -558,7 +560,7 @@ export default function WorkRibbonCanvas({
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.1;
-    const dpr = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = isSoftwareGl ? 1 : webglDpr();
     renderer.setPixelRatio(dpr);
 
     const vwInit =
@@ -886,9 +888,7 @@ export default function WorkRibbonCanvas({
       W = H * (vw / vh);
       k = (2 * H) / vh;
 
-      const curDpr = isSoftwareGl
-        ? 1
-        : Math.min(window.devicePixelRatio || 1, 2);
+      const curDpr = isSoftwareGl ? 1 : webglDpr();
       renderer.setPixelRatio(curDpr);
       renderer.setSize(vw, vh);
 
@@ -1070,7 +1070,23 @@ export default function WorkRibbonCanvas({
     domEl.addEventListener('pointerleave', handlePointerLeave);
     window.addEventListener('wheel', handleWheel, {passive: true});
     window.addEventListener('keydown', handleKeyDown);
-    window.addEventListener('resize', updateLayout, {passive: true});
+    // Phone address bars change the height while scrolling. Re-allocating
+    // the WebGL buffers on every one of those causes visible hitches, so
+    // height-only changes wait until the scroll settles; width changes
+    // (rotation, window resize) apply at once.
+    let lastLayoutW = window.innerWidth;
+    let resizeTimer = 0;
+    const handleResize = () => {
+      window.clearTimeout(resizeTimer);
+      if (window.innerWidth !== lastLayoutW) {
+        lastLayoutW = window.innerWidth;
+        updateLayout();
+      } else {
+        resizeTimer = window.setTimeout(updateLayout, 220);
+      }
+    };
+    window.addEventListener('resize', handleResize, {passive: true});
+    const offPerf = onPerfChange(updateLayout);
 
     const deformWorldPoint = (
       wxIn: number,
@@ -1158,6 +1174,7 @@ export default function WorkRibbonCanvas({
 
     const tick = () => {
       const now = performance.now();
+      const liteNow = isLite();
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
       lastTime = now;
 
@@ -1327,9 +1344,14 @@ export default function WorkRibbonCanvas({
               phaseAPushWorldZ
             );
 
+            // Phones decode only the clips actually on screen (each playing
+            // video is a hardware decoder; most phones have very few).
+            const margin = liteNow ? 0.05 : 0.5;
             const nearScreen = !isPhone
-              ? item.cssX + item.cardW > -0.5 * vw && item.cssX < 1.5 * vw
-              : item.cssY + item.cardH > -0.5 * vh && item.cssY < 1.5 * vh;
+              ? item.cssX + item.cardW > -margin * vw &&
+                item.cssX < (1 + margin) * vw
+              : item.cssY + item.cardH > -margin * vh &&
+                item.cssY < (1 + margin) * vh;
             const shouldPlay =
               ribbonAlpha > 0.1 && nearScreen && !document.hidden;
 
@@ -1439,7 +1461,9 @@ export default function WorkRibbonCanvas({
       domEl.removeEventListener('pointerleave', handlePointerLeave);
       window.removeEventListener('wheel', handleWheel);
       window.removeEventListener('keydown', handleKeyDown);
-      window.removeEventListener('resize', updateLayout);
+      window.removeEventListener('resize', handleResize);
+      window.clearTimeout(resizeTimer);
+      offPerf();
 
       for (const item of items) {
         item.video.pause();

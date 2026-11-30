@@ -1,6 +1,8 @@
 'use client';
 
 import React, {useEffect, useMemo, useRef, useState} from 'react';
+import {isLite} from '@/lib/perf';
+import {track} from '@/lib/track';
 import {
   ArrowUpRight,
   ChevronDown,
@@ -363,8 +365,10 @@ export default function CrtChannels({
           `translate3d(0, ${cycle.toFixed(2)}%, 0)`
         );
       }
-      grainTick ^= 1;
-      if (!reduced && grainTick && ctx && imgData && buf32) {
+      // Static snow: every 2nd frame, every 4th on lite devices (it is a
+      // full-screen blended layer, and nobody can tell 15fps snow from 30)
+      grainTick = (grainTick + 1) % (isLite() ? 4 : 2);
+      if (!reduced && grainTick === 0 && ctx && imgData && buf32) {
         for (let i = 0; i < buf32.length; i++) {
           const v = (Math.random() * 255) | 0;
           buf32[i] =
@@ -847,32 +851,38 @@ export default function CrtChannels({
                 className="mt-4 max-w-[46ch] font-sans text-sm sm:text-lg text-white/70 leading-relaxed"
               >
                 Tell us what you need: a website, a video, an AI assistant or a
-                system for your shop. Message us on WhatsApp or send an email.
+                system for your shop. Send us a message and we&apos;ll get back to you with a fixed price.
               </p>
               <div
                 data-r="3"
                 className="mt-8 flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full sm:w-auto"
               >
-                <a
-                  href={whatsappHref()}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center justify-center gap-2.5 px-7 py-4 rounded-full bg-white hover:bg-[#f2f7f5] active:scale-[0.98] text-[#15241b] text-sm sm:text-[15px] font-semibold transition-transform duration-150"
-                >
-                  <MessageCircle className="w-4 h-4 stroke-[2.25]" aria-hidden="true" />
-                  Chat on WhatsApp
-                </a>
+                {/* Shown once WHATSAPP_NUMBER is set in lib/site-content.ts */}
+                {WHATSAPP_NUMBER && (
+                  <a
+                    href={whatsappHref()}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() =>
+                      track('contact_click', {method: 'whatsapp', location: 'contact'})
+                    }
+                    className="inline-flex items-center justify-center gap-2.5 px-7 py-4 rounded-full bg-white hover:bg-[#f2f7f5] active:scale-[0.98] text-[#15241b] text-sm sm:text-[15px] font-semibold transition-transform duration-150"
+                  >
+                    <MessageCircle className="w-4 h-4 stroke-[2.25]" aria-hidden="true" />
+                    Chat on WhatsApp
+                  </a>
+                )}
                 <a
                   href={emailHref()}
+                  onClick={() =>
+                    track('contact_click', {method: 'email', location: 'contact'})
+                  }
                   className="inline-flex items-center justify-center gap-2.5 px-7 py-4 rounded-full bg-white/[0.06] border border-white/20 hover:border-[#00d2ff]/60 text-white text-sm sm:text-[15px] font-medium transition-colors duration-150"
                 >
                   <Mail className="w-4 h-4 stroke-[2]" aria-hidden="true" />
                   {CONTACT_EMAIL}
                 </a>
               </div>
-              {!WHATSAPP_NUMBER && (
-                <p className="sr-only">WhatsApp number not set yet</p>
-              )}
               <div
                 data-r="4"
                 className="mt-12 sm:mt-16 w-full flex flex-col sm:flex-row items-center justify-between gap-3 font-mono text-[10px] sm:text-[11px] tracking-[0.16em] uppercase text-white/40"

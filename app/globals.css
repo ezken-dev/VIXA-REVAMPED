@@ -21,6 +21,60 @@ html.lenis body {
   overflow: hidden;
 }
 
+/* ─── Scroll story geometry ────────────────────────────────────────────────
+   The track uses the *small* viewport unit (svh), which does not change when
+   a phone's address bar slides in or out. With dvh the whole page height
+   changed mid-scroll, forcing a full relayout and a jump in the story. */
+.story-track {
+  height: calc(var(--track-vh) * 1vh);
+  height: calc(var(--track-vh) * 1svh);
+}
+
+/* The film canvas fills the *large* viewport so it never needs resizing
+   (and re-allocating) while the address bar moves. */
+.story-canvas {
+  height: 100%;
+  height: 100lvh;
+}
+
+/* ─── Liquid glass ─────────────────────────────────────────────────────────
+   SVG refraction (backdrop-filter: url(#…)) only works in Chromium and is
+   costly on phones. Everywhere else the glass gets a frosted blur instead,
+   so it still reads as glass rather than disappearing. */
+html:not([data-glass='svg']) .lg-surface {
+  -webkit-backdrop-filter: blur(12px) saturate(1.35) !important;
+  backdrop-filter: blur(12px) saturate(1.35) !important;
+}
+
+/* ─── Lite tier (phones, tablets, low-power PCs) ───────────────────────────
+   Same look, cheaper pixels: backdrop blurs are capped to a small radius,
+   which the GPU can redraw over the moving film every frame. */
+html[data-perf='lite'] * {
+  --tw-backdrop-blur: blur(8px) !important;
+}
+html[data-perf='lite'] .lg-surface {
+  -webkit-backdrop-filter: blur(8px) saturate(1.3) !important;
+  backdrop-filter: blur(8px) saturate(1.3) !important;
+}
+
+/* Floating contact button: fades in and out, never blocks taps when hidden */
+.floating-contact {
+  transition:
+    opacity 0.25s ease,
+    transform 0.25s ease;
+}
+.floating-contact[data-show='false'] {
+  opacity: 0;
+  transform: translate3d(0, 12px, 0);
+  pointer-events: none;
+}
+
+/* Phones: no grey tap flash, no auto text inflation. */
+html {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

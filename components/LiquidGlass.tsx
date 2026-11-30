@@ -1,6 +1,6 @@
 'use client';
 
-import React, {useEffect, useState, useRef} from 'react';
+import React, {useEffect, useRef} from 'react';
 
 /**
  * Synchronous, SSR-ready SVG optical lens map (zero runtime canvas delay, zero 0.5s pop).
@@ -162,60 +162,68 @@ export function LiquidGlassSurface({
   tint = 'sky-pill',
 }: LiquidGlassSurfaceProps) {
   const ref = useRef<HTMLElement | null>(null);
-  const targetRef = useRef({x: 35, y: 20, intensity: 0.75});
-  const currentRef = useRef({x: 35, y: 20, intensity: 0.75});
-  const [glint, setGlint] = useState({
-    x: 35,
-    y: 20,
-    intensity: 0.75,
-  });
 
+  // Cursor-following glint. Written straight to CSS variables (no React
+  // re-render per frame), only on devices with a mouse, and the loop sleeps
+  // as soon as the glint has caught up with the cursor.
   useEffect(() => {
-    let rafId: number;
+    const el = ref.current;
+    if (!el) return;
+    if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
 
-    const handleGlobalMouseMove = (e: MouseEvent) => {
-      if (!ref.current) return;
-      const rect = ref.current.getBoundingClientRect();
-
-      const relX = ((e.clientX - rect.left) / Math.max(rect.width, 1)) * 100;
-      const relY = ((e.clientY - rect.top) / Math.max(rect.height, 1)) * 100;
-      const clampedX = Math.max(0, Math.min(100, relX));
-      const clampedY = Math.max(0, Math.min(100, relY));
-
-      const centerX = rect.left + rect.width / 2;
-      const centerY = rect.top + rect.height / 2;
-      const dist = Math.hypot(e.clientX - centerX, e.clientY - centerY);
-      const intensity = Math.max(0.4, Math.min(1, 1 - dist / 950));
-
-      targetRef.current = {x: clampedX, y: clampedY, intensity};
-    };
+    const target = {x: 35, y: 20, intensity: 0.75};
+    const cur = {x: 35, y: 20, intensity: 0.75};
+    let rafId = 0;
+    let rect: DOMRect | null = null;
+    let rectAt = 0;
 
     const tick = () => {
-      const cur = currentRef.current;
-      const tgt = targetRef.current;
-      const dx = tgt.x - cur.x;
-      const dy = tgt.y - cur.y;
-      const di = tgt.intensity - cur.intensity;
-
-      if (Math.abs(dx) > 0.05 || Math.abs(dy) > 0.05 || Math.abs(di) > 0.005) {
-        cur.x += dx * 0.14;
-        cur.y += dy * 0.14;
-        cur.intensity += di * 0.14;
-        setGlint({
-          x: cur.x,
-          y: cur.y,
-          intensity: cur.intensity,
-        });
+      rafId = 0;
+      const dx = target.x - cur.x;
+      const dy = target.y - cur.y;
+      const di = target.intensity - cur.intensity;
+      if (Math.abs(dx) < 0.05 && Math.abs(dy) < 0.05 && Math.abs(di) < 0.005) {
+        return; // settled: stop until the mouse moves again
       }
+      cur.x += dx * 0.14;
+      cur.y += dy * 0.14;
+      cur.intensity += di * 0.14;
+      el.style.setProperty('--gx', cur.x.toFixed(2));
+      el.style.setProperty('--gy', cur.y.toFixed(2));
+      el.style.setProperty('--gi', cur.intensity.toFixed(3));
       rafId = requestAnimationFrame(tick);
     };
 
-    window.addEventListener('mousemove', handleGlobalMouseMove, {passive: true});
-    rafId = requestAnimationFrame(tick);
+    const handleGlobalMouseMove = (e: MouseEvent) => {
+      // Re-measure at most ~6 times a second instead of on every mousemove
+      const now = performance.now();
+      let r = rect;
+      if (!r || now - rectAt > 160) {
+        r = el.getBoundingClientRect();
+        rect = r;
+        rectAt = now;
+      }
+      const relX = ((e.clientX - r.left) / Math.max(r.width, 1)) * 100;
+      const relY = ((e.clientY - r.top) / Math.max(r.height, 1)) * 100;
+      const centerX = r.left + r.width / 2;
+      const centerY = r.top + r.height / 2;
+      const dist = Math.hypot(e.clientX - centerX, e.clientY - centerY);
+      target.x = Math.max(0, Math.min(100, relX));
+      target.y = Math.max(0, Math.min(100, relY));
+      target.intensity = Math.max(0.4, Math.min(1, 1 - dist / 950));
+      if (!rafId) rafId = requestAnimationFrame(tick);
+    };
 
+    const invalidate = () => {
+      rect = null;
+    };
+
+    window.addEventListener('mousemove', handleGlobalMouseMove, {passive: true});
+    window.addEventListener('scroll', invalidate, {passive: true});
     return () => {
       window.removeEventListener('mousemove', handleGlobalMouseMove);
-      cancelAnimationFrame(rafId);
+      window.removeEventListener('scroll', invalidate);
+      if (rafId) cancelAnimationFrame(rafId);
     };
   }, []);
 
@@ -242,31 +250,28 @@ export function LiquidGlassSurface({
       ? 'inset 0 1px 1.5px rgba(255, 253, 245, 0.8), inset 0 -1px 2px rgba(220, 242, 215, 0.35), 0 6px 20px -6px rgba(10, 24, 14, 0.12)'
       : 'inset 0 1.5px 2px rgba(255, 253, 245, 0.82), inset 0 -1.5px 2.5px rgba(215, 240, 220, 0.35), 0 12px 32px -8px rgba(8, 20, 12, 0.16)';
 
-  const sharedStyle: React.CSSProperties = {
+  // SVG refraction only where it is supported and cheap enough (Chromium on
+  // full-tier devices, see lib/perf.ts); everywhere else globals.css swaps
+  // in a frosted blur through the `lg-surface` class, so it looks the same.
+  const sharedStyle = {
     backdropFilter: filterId,
     WebkitBackdropFilter: filterId,
     backgroundColor: baseBg,
     boxShadow: meniscusShadow,
-  };
+    '--gx': '35',
+    '--gy': '20',
+    '--gi': '0.75',
+  } as React.CSSProperties;
 
   const innerMarkup = (
     <>
-      {/* 1. Smooth One-Way Diagonal Sunlight Sheen (Fixed 115deg sun angle, lerped 60fps cursor tracking) */}
+      {/* 1. Smooth One-Way Diagonal Sunlight Sheen (follows the cursor via CSS vars) */}
       <span
         aria-hidden="true"
         className={`pointer-events-none absolute inset-0 ${roundedClass}`}
         style={{
-          background: `linear-gradient(115deg, transparent ${Math.max(
-            0,
-            glint.x - 26
-          )}%, rgba(255, 253, 242, ${(0.18 * glint.intensity).toFixed(
-            2
-          )}) ${glint.x}%, rgba(215, 240, 255, ${(
-            0.1 * glint.intensity
-          ).toFixed(2)}) ${Math.min(100, glint.x + 12)}%, transparent ${Math.min(
-            100,
-            glint.x + 30
-          )}%)`,
+          background:
+            'linear-gradient(115deg, transparent max(0%, calc(var(--gx) * 1% - 26%)), rgb(255 253 242 / calc(0.18 * var(--gi))) calc(var(--gx) * 1%), rgb(215 240 255 / calc(0.1 * var(--gi))) min(100%, calc(var(--gx) * 1% + 12%)), transparent min(100%, calc(var(--gx) * 1% + 30%)))',
         }}
       />
 
@@ -276,7 +281,8 @@ export function LiquidGlassSurface({
         className={`pointer-events-none absolute inset-0 ${roundedClass}`}
         style={{
           padding: '1px',
-          background: `radial-gradient(240px circle at ${glint.x}% ${glint.y}%, rgba(255, 254, 248, 0.95) 0%, rgba(230, 245, 255, 0.62) 48%, rgba(225, 242, 228, 0.32) 100%)`,
+          background:
+            'radial-gradient(240px circle at calc(var(--gx) * 1%) calc(var(--gy) * 1%), rgba(255, 254, 248, 0.95) 0%, rgba(230, 245, 255, 0.62) 48%, rgba(225, 242, 228, 0.32) 100%)',
           WebkitMask:
             'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
           WebkitMaskComposite: 'xor',
@@ -299,7 +305,7 @@ export function LiquidGlassSurface({
         onClick={onClick}
         aria-label={ariaLabel}
         style={sharedStyle}
-        className={`relative overflow-hidden ${roundedClass} transition-transform duration-200 hover:scale-[1.015] active:scale-[0.985] cursor-pointer ${className}`}
+        className={`lg-surface relative overflow-hidden ${roundedClass} transition-transform duration-200 hover:scale-[1.015] active:scale-[0.985] cursor-pointer ${className}`}
       >
         {innerMarkup}
       </button>
@@ -311,7 +317,7 @@ export function LiquidGlassSurface({
       ref={ref as React.RefObject<HTMLDivElement>}
       onClick={onClick}
       style={sharedStyle}
-      className={`relative overflow-hidden ${roundedClass} ${className}`}
+      className={`lg-surface relative overflow-hidden ${roundedClass} ${className}`}
     >
       {innerMarkup}
     </div>
