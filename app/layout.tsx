@@ -1,10 +1,5 @@
 import type {Metadata, Viewport} from 'next';
 import Script from 'next/script';
-import {
-  Plus_Jakarta_Sans,
-  Cormorant_Garamond,
-  JetBrains_Mono,
-} from 'next/font/google';
 import './globals.css';
 import {PERF_BOOT_SCRIPT} from '@/lib/perf';
 import {CONTACT_EMAIL, FAQ_ITEMS, SERVICES} from '@/lib/site-content';
@@ -16,27 +11,12 @@ const TITLE = 'Vixa — Websites, Video & AI for Growing Businesses';
 const DESCRIPTION =
   'Custom websites, online shops, reels and AI assistants for restaurants, shops and growing businesses. Fixed prices, live in 7 to 45 days, and you own everything.';
 
-const plusJakarta = Plus_Jakarta_Sans({
-  subsets: ['latin'],
-  weight: ['300', '400', '500', '600', '700'],
-  variable: '--font-sans',
-  display: 'swap',
-});
-
-const cormorant = Cormorant_Garamond({
-  subsets: ['latin'],
-  weight: ['400', '500', '600', '700'],
-  style: ['normal', 'italic'],
-  variable: '--font-serif',
-  display: 'swap',
-});
-
-const jetbrainsMono = JetBrains_Mono({
-  subsets: ['latin'],
-  weight: ['400', '500'],
-  variable: '--font-mono',
-  display: 'swap',
-});
+// Fonts load from Google in the browser, not at build time. next/font's
+// build-time download broke when Google started serving some font files
+// from URLs without a file extension (deploys failed with "Cannot read
+// properties of null (reading '1')").
+const FONTS_URL =
+  'https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,500;1,600;1,700&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap';
 
 export const metadata: Metadata = {
   ...(SITE_URL ? {metadataBase: new URL(SITE_URL)} : {}),
@@ -94,9 +74,12 @@ export default function RootLayout({children}: {children: React.ReactNode}) {
     <html
       lang="en"
       suppressHydrationWarning
-      className={`${plusJakarta.variable} ${cormorant.variable} ${jetbrainsMono.variable}`}
     >
       <head>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
+        {/* eslint-disable-next-line @next/next/no-page-custom-font */}
+        <link rel="stylesheet" href={FONTS_URL} />
         {/* Sets the device performance tier before first paint (lib/perf.ts) */}
         <script dangerouslySetInnerHTML={{__html: PERF_BOOT_SCRIPT}} />
         <script
