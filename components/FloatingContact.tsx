@@ -44,7 +44,11 @@ export default function FloatingContact() {
 
       const overStudioCaption = s > 0.185 && s < 0.35;
       const onContactScreen = t > CONTACT_START - 0.15;
-      const show = s > 0.02 && !overStudioCaption && !onContactScreen;
+      // On phones the channel screen has its own progress strip at the
+      // bottom; the button would sit on top of it.
+      const inChannelsOnPhone = window.innerWidth < 640 && t > -0.3;
+      const show =
+        s > 0.02 && !overStudioCaption && !onContactScreen && !inChannelsOnPhone;
       if (show !== visible) {
         visible = show;
         el.dataset.show = String(show);

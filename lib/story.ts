@@ -24,11 +24,11 @@ export type ChannelId = 'services' | 'process' | 'pricing' | 'faq' | 'contact';
 
 /** Length of each channel in viewport heights of scroll. */
 export const CHANNELS: {id: ChannelId; label: string; len: number}[] = [
-  {id: 'services', label: 'Services', len: 2.0},
-  {id: 'process', label: 'How it runs', len: 2.6},
-  {id: 'pricing', label: 'Pricing', len: 1.9},
-  {id: 'faq', label: 'FAQ', len: 1.5},
-  {id: 'contact', label: 'Contact', len: 1.2},
+  {id: 'services', label: 'Services', len: 1.4},
+  {id: 'process', label: 'How it runs', len: 1.8},
+  {id: 'pricing', label: 'Pricing', len: 1.4},
+  {id: 'faq', label: 'FAQ', len: 1.2},
+  {id: 'contact', label: 'Contact', len: 1.0},
 ];
 
 export const CHANNEL_STARTS: number[] = CHANNELS.reduce<number[]>(

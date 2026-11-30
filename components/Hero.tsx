@@ -49,7 +49,7 @@ interface HeroProps {
 }
 
 /** Pre-cut WebP frame sequence of the night scroll film (see /public/media/frames). */
-const TOTAL_FRAMES = 144;
+const TOTAL_FRAMES = 239; // every frame of the 24fps film
 const frameUrl = (set: 'd' | 'm', i: number) =>
   `/media/frames/${set}/f${String(i + 1).padStart(3, '0')}.webp`;
 
@@ -273,8 +273,8 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
     // Compressed frames are tiny (~25 KB); decoded ones are big (2–4 MB each).
     // Phones keep only a window of decoded frames around the scroll position,
     // so 144 frames never sit in memory at once and the tab never gets killed
-    // or stutters from memory pressure. Desktops keep them all.
-    const maxDecoded = isLite() ? 36 : TOTAL_FRAMES;
+    // or stutters from memory pressure. Desktops keep a wider window.
+    const maxDecoded = isLite() ? 36 : 72;
     const decodeRadius =
       maxDecoded >= TOTAL_FRAMES ? TOTAL_FRAMES : Math.floor(maxDecoded / 2);
     const DECODE_CONCURRENCY = isLite() ? 2 : 4;
@@ -459,7 +459,7 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
       const cssW = canvas.clientWidth || window.innerWidth;
       const cssH = canvas.clientHeight || window.innerHeight;
       const portrait = cssW < 900 && cssW / cssH < 0.75;
-      const dpr = canvasDpr(cssW, portrait ? 540 : 1280);
+      const dpr = canvasDpr(cssW, portrait ? 608 : 1600);
       const targetW = Math.round(cssW * dpr);
       const targetH = Math.round(cssH * dpr);
       if (canvas.width !== targetW || canvas.height !== targetH) {
@@ -477,9 +477,10 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
       ? null
       : new Lenis({
           autoRaf: false,
-          lerp: 0.085,
+          // Lower lerp = longer, softer glide after each wheel/trackpad flick
+          lerp: 0.072,
           smoothWheel: true,
-          wheelMultiplier: 0.9,
+          wheelMultiplier: 0.85,
           touchMultiplier: 1,
         });
     setLenis(lenis);
@@ -787,6 +788,15 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
             while (idxB < TOTAL_FRAMES - 1 && !frames[idxB]) idxB++;
             if (!frames[idxB]) idxB = idxA;
 
+            // Neighbours missing (still loading)? Show whichever loaded frame
+            // is closest instead of blending far-apart frames.
+            if (
+              idxB !== idxA + 1 &&
+              frames[idxB] &&
+              Math.abs(idxB - exactFrame) < Math.abs(exactFrame - idxA)
+            ) {
+              idxA = idxB;
+            }
             const bmpA = frames[idxA];
             const bmpB = frames[idxB];
 
@@ -801,7 +811,10 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
                 bmpA.height
               );
 
-              if (bmpB && idxB !== idxA) {
+              // Cross-fade only between neighbouring frames. Blending two
+              // frames that are far apart (while the rest are still loading)
+              // made a blurry double image; showing the nearest one is sharp.
+              if (bmpB && idxB === idxA + 1) {
                 const blendAlpha = clamp01(
                   (exactFrame - idxA) / (idxB - idxA)
                 );

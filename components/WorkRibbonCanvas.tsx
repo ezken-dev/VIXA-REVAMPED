@@ -2,10 +2,10 @@
 
 import React, {useEffect, useRef} from 'react';
 import * as THREE from 'three';
-import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import {FLAGSHIP_PROJECTS, type FlagshipProject} from './ProjectDetailModal';
 import {isLite, onPerfChange, webglDpr} from '@/lib/perf';
+import {buildRetroComputer} from './retroComputer';
 
 interface WorkRibbonCanvasProps {
   /** Master scroll progress (0.00 -> 1.00) */
@@ -424,77 +424,6 @@ function buildOverlayTexture(
  * so as the camera dollies into the 3D CRT monitor, the curved glass radiates
  * the stepped cyan light bars, scanlines, and FAQ preview before locking to full screen.
  */
-function buildCrtScreenTexture(maxAnisotropy: number): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 384;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    ctx.fillStyle = '#06080d';
-    ctx.fillRect(0, 0, 512, 384);
-
-    // Radial phosphor glow
-    const rad = ctx.createRadialGradient(256, 130, 10, 256, 160, 240);
-    rad.addColorStop(0, '#0f3850');
-    rad.addColorStop(0.6, '#081824');
-    rad.addColorStop(1, '#06080d');
-    ctx.fillStyle = rad;
-    ctx.fillRect(0, 0, 512, 384);
-
-    // 5 left and 5 right stepped vertical cyan light bars
-    const leftH = [160, 135, 108, 82, 58];
-    for (let i = 0; i < 5; i++) {
-      const g = ctx.createLinearGradient(0, 0, 0, leftH[i]);
-      g.addColorStop(0, 'rgba(0, 210, 255, 0.35)');
-      g.addColorStop(1, 'rgba(0, 210, 255, 0)');
-      ctx.fillStyle = g;
-      ctx.fillRect(18 + i * 28, 0, 22, leftH[i]);
-      ctx.fillRect(512 - 40 - i * 28, 0, 22, leftH[i]);
-    }
-
-    // FAQ Pill & Headline preview
-    ctx.fillStyle = 'rgba(0, 210, 255, 0.2)';
-    ctx.beginPath();
-    ctx.roundRect(232, 62, 48, 20, 10);
-    ctx.fill();
-
-    ctx.fillStyle = '#7ce8ff';
-    ctx.font = '600 10px monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText('FAQ', 256, 76);
-
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '700 20px sans-serif';
-    ctx.fillText('Compare any website quote', 256, 110);
-    ctx.fillStyle = '#7ce8ff';
-    ctx.font = 'italic 20px serif';
-    ctx.fillText('with ours.', 256, 134);
-
-    // Accordion preview bars
-    for (let r = 0; r < 4; r++) {
-      ctx.fillStyle = 'rgba(16, 22, 34, 0.9)';
-      ctx.strokeStyle =
-        r === 0 ? 'rgba(0, 210, 255, 0.65)' : 'rgba(255, 255, 255, 0.14)';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.roundRect(86, 172 + r * 42, 340, 32, 7);
-      ctx.fill();
-      ctx.stroke();
-    }
-
-    // CRT Scanlines
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
-    for (let y = 0; y < 384; y += 3) {
-      ctx.fillRect(0, y, 512, 1);
-    }
-  }
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = maxAnisotropy;
-  tex.needsUpdate = true;
-  return tex;
-}
-
 interface CardRuntimeItem {
   srcAssigned?: boolean;
   posterRequested?: boolean;
@@ -612,119 +541,14 @@ export default function WorkRibbonCanvas({
     const ribbonGroup = new THREE.Group();
     scene.add(ribbonGroup);
 
-    // Load 3D Retro Computer Monitor (`/assets/aistudio/retro_computer_monitor.glb`)
+    // The cream retro computer from the hero film (built in code, no model
+    // download). Its screen is centred on the origin so the dolly below lands
+    // exactly on the glass and hands over to the CRT channels.
     const crtMonitorGroup = new THREE.Group();
     crtMonitorGroup.visible = false;
     scene.add(crtMonitorGroup);
-
-    const extraMonitorMats: THREE.MeshStandardMaterial[] = [];
-
-    const crtScreenTex = buildCrtScreenTexture(maxAnisotropy);
-    const crtPlasticMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(0x18202d),
-      roughness: 0.44,
-      metalness: 0.2,
-      transparent: true,
-      opacity: 0,
-    });
-    const crtGlassMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(0x050b12),
-      map: crtScreenTex,
-      emissive: new THREE.Color(0x00d2ff),
-      emissiveMap: crtScreenTex,
-      emissiveIntensity: 1.35,
-      roughness: 0.08,
-      metalness: 0.15,
-      transparent: true,
-      opacity: 0,
-    });
-
-    const gltfLoader = new GLTFLoader();
-    gltfLoader.load(
-      '/assets/aistudio/retro_computer_monitor.glb',
-      (gltf) => {
-        const model = gltf.scene;
-
-        // The model screen faces +X in model coordinates.
-        // We place it in a pivot group, rotate -90 deg around Y so the curved screen faces +Z (the camera),
-        // and offset it by (0, -0.3681, -1.7858) so the curved CRT screen tube is centered at (0, 0, 0).
-        const monitorPivot = new THREE.Group();
-        model.rotation.y = -Math.PI / 2;
-        model.position.set(0, -0.3681, -1.7858);
-        monitorPivot.add(model);
-
-        model.traverse((child) => {
-          if ((child as THREE.Mesh).isMesh) {
-            const mesh = child as THREE.Mesh;
-            const matName = (mesh.material as THREE.Material)?.name || '';
-
-            // Curved CRT glass tube screen
-            if (mesh.name === 'Object_4' || matName === 'Screen') {
-              // Remap UV coordinates of the curved CRT screen mesh so that
-              // our emissive phosphor CRT texture covers the screen tube cleanly
-              const geo = mesh.geometry;
-              const pos = geo.attributes.position;
-              const uvs = geo.attributes.uv;
-              if (pos && uvs) {
-                for (let i = 0; i < pos.count; i++) {
-                  const y = pos.getY(i);
-                  const z = pos.getZ(i);
-                  // Horizontal U along Z axis (from left +0.743 to right -0.743 in unrotated space)
-                  const u = (0.7432662 - z) / (2 * 0.7432662);
-                  // Vertical V along Y axis (from bottom -0.411 to top +0.746)
-                  const v = (y - (-0.411058)) / (0.7459795 - (-0.411058));
-                  uvs.setXY(
-                    i,
-                    Math.max(0, Math.min(1, u)),
-                    Math.max(0, Math.min(1, v))
-                  );
-                }
-                uvs.needsUpdate = true;
-              }
-              mesh.material = crtGlassMat;
-            } else if (
-              mesh.name === 'Object_5' ||
-              matName === 'Screen_plastic' ||
-              mesh.name.startsWith('Object_')
-            ) {
-              if (matName.includes('Input')) {
-                // Accent input jacks on back/side
-                const origMat = mesh.material as THREE.MeshStandardMaterial;
-                if (origMat && origMat.isMeshStandardMaterial) {
-                  const jackMat = origMat.clone();
-                  jackMat.transparent = true;
-                  jackMat.opacity = 0;
-                  mesh.material = jackMat;
-                  extraMonitorMats.push(jackMat);
-                } else {
-                  mesh.material = crtPlasticMat;
-                }
-              } else {
-                mesh.material = crtPlasticMat;
-              }
-            }
-          }
-        });
-
-        crtMonitorGroup.add(monitorPivot);
-      },
-      undefined,
-      () => {
-        // Fallback procedural CRT_Monitor if network load ever fails
-        const fallbackBezel = new THREE.Mesh(
-          new THREE.BoxGeometry(13.6, 10.6, 5.5),
-          crtPlasticMat
-        );
-        fallbackBezel.name = 'CRT_Monitor_monitor_plastic_0';
-        const fallbackGlass = new THREE.Mesh(
-          new THREE.PlaneGeometry(10.5, 7.85, 24, 24),
-          crtGlassMat
-        );
-        fallbackGlass.name = 'CRT_Monitor_monitor_glass_0';
-        fallbackGlass.position.z = 2.8;
-        crtMonitorGroup.add(fallbackBezel, fallbackGlass);
-      }
-    );
+    const retro = buildRetroComputer(maxAnisotropy);
+    crtMonitorGroup.add(retro.group);
 
     // Build all 8 cards in the Work Ribbon
     const items: CardRuntimeItem[] = FLAGSHIP_PROJECTS.map((project) => {
@@ -1247,10 +1071,8 @@ export default function WorkRibbonCanvas({
           crtMonitorGroup.position.set(0, monPosY, 0);
 
           const monOpacity = smoothstepJS(0.01, 0.18, p6);
-          crtPlasticMat.opacity = monOpacity;
-          crtGlassMat.opacity = monOpacity;
-          for (let i = 0; i < extraMonitorMats.length; i++) {
-            extraMonitorMats[i].opacity = monOpacity;
+          for (let i = 0; i < retro.fadeMats.length; i++) {
+            retro.fadeMats[i].opacity = monOpacity;
           }
 
           // Phase B — Dolly Through the CRT Glass (p6: 0.25 -> 0.45)
@@ -1261,7 +1083,8 @@ export default function WorkRibbonCanvas({
           camera.lookAt(0, 0, 0);
 
           // Intensify emissive phosphor glow as camera approaches the glass
-          crtGlassMat.emissiveIntensity = 1.35 + pB * 1.85;
+          // (kept gentle so the screen never blows out to white)
+          retro.glassMat.emissiveIntensity = 1 + pB * 0.35;
         }
         camera.updateMatrixWorld();
 
@@ -1474,12 +1297,7 @@ export default function WorkRibbonCanvas({
         item.overlayTexture?.dispose();
         item.material.dispose();
       }
-      crtScreenTex.dispose();
-      crtPlasticMat.dispose();
-      crtGlassMat.dispose();
-      for (const mat of extraMonitorMats) {
-        mat.dispose();
-      }
+      retro.dispose();
       envTexture.dispose();
       sharedGeometry.dispose();
       renderer.dispose();

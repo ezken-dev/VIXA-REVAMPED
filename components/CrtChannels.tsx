@@ -44,6 +44,10 @@ interface CrtChannelsProps {
 const LEFT_BAR_HEIGHTS = [430, 360, 288, 216, 156];
 const RIGHT_BAR_HEIGHTS = [156, 216, 288, 360, 430];
 const LAST = CHANNELS.length - 1;
+/** Viewport heights of scroll for a channel change (fade + CRT squash). */
+const SWITCH = 0.16;
+/** Viewport heights of scroll over which a channel's content builds in. */
+const REVEAL = 0.6;
 
 function clamp01(v: number) {
   return v < 0 ? 0 : v > 1 ? 1 : v;
@@ -140,6 +144,9 @@ export default function CrtChannels({
   const nodeRefsM = useRef<(HTMLDivElement | null)[]>([]);
   const stepRefsM = useRef<(HTMLDivElement | null)[]>([]);
 
+  const progressRef = useRef<HTMLDivElement | null>(null);
+  const nextLabelRef = useRef<HTMLSpanElement | null>(null);
+  const segFillRefs = useRef<(HTMLSpanElement | null)[]>([]);
   const [openId, setOpenId] = useState<string | null>('faq-1');
   const [query, setQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
@@ -220,8 +227,8 @@ export default function CrtChannels({
       let switchSpike = 0;
       for (let i = 1; i < CHANNELS.length; i++) {
         const d = Math.abs(t - CHANNEL_STARTS[i]);
-        if (d < 0.16) {
-          const k = Math.cos((d / 0.16) * (Math.PI / 2));
+        if (d < SWITCH) {
+          const k = Math.cos((d / SWITCH) * (Math.PI / 2));
           switchSpike = Math.max(switchSpike, k * k);
         }
       }
@@ -248,15 +255,15 @@ export default function CrtChannels({
         let sy = 1;
         let sx = 1;
         if (i === 0) {
-          const outT = clamp01((t - (end - 0.1)) / 0.1);
+          const outT = clamp01((t - (end - SWITCH)) / SWITCH);
           op = 1 - outT;
           const inE = easeOutCubic(clamp01((t + 0.06) / 0.2));
           sy = 0.04 + 0.96 * inE;
           sx = 1 + 0.05 * (1 - inE);
           sy *= 1 - 0.96 * outT * outT;
         } else {
-          const inT = clamp01((t - start) / 0.1);
-          const outT = i === LAST ? 0 : clamp01((t - (end - 0.1)) / 0.1);
+          const inT = clamp01((t - start) / SWITCH);
+          const outT = i === LAST ? 0 : clamp01((t - (end - SWITCH)) / SWITCH);
           op = Math.min(inT, 1 - outT);
           const inE = easeOutCubic(clamp01((t - start) / 0.22));
           sy = (0.04 + 0.96 * inE) * (1 - 0.96 * outT * outT);
@@ -287,8 +294,8 @@ export default function CrtChannels({
         // Scroll-scrubbed reveal of the channel's items, in reading order
         const r =
           i === 0
-            ? clamp01((t + 0.05) / 0.85)
-            : clamp01((t - start - 0.06) / 0.8);
+            ? clamp01((t + 0.05) / REVEAL)
+            : clamp01((t - start - 0.04) / REVEAL);
         const items = revealItemsRef.current[i] || [];
         const n = items.length;
         const stepDelay = n > 1 ? Math.min(0.09, 0.6 / (n - 1)) : 0;
@@ -338,6 +345,12 @@ export default function CrtChannels({
         if (osdLabelRef.current) {
           osdLabelRef.current.textContent = CHANNELS[active].label;
         }
+        if (nextLabelRef.current) {
+          nextLabelRef.current.textContent =
+            active < LAST
+              ? `${active + 1}/${CHANNELS.length} · Next: ${CHANNELS[active + 1].label} ↓`
+              : `${CHANNELS.length}/${CHANNELS.length} · End of the tour`;
+        }
         const dial = dialRef.current;
         if (dial) {
           dial.querySelectorAll<HTMLElement>('[data-ch]').forEach((b) => {
@@ -355,6 +368,18 @@ export default function CrtChannels({
           : 0.45 + 0.55 * (1 - smoothstep((sinceStart - 0.5) / 0.3));
       setStyle(osdRef.current, 'opacity', (osdOp * screenAlpha).toFixed(3));
       setStyle(dialRef.current, 'opacity', (screenAlpha * powerOn).toFixed(3));
+
+      // Progress strip: where you are and what comes next
+      setStyle(progressRef.current, 'opacity', (screenAlpha * powerOn).toFixed(3));
+      for (let i = 0; i < CHANNELS.length; i++) {
+        const fill =
+          i < active
+            ? 1
+            : i > active
+            ? 0
+            : clamp01((t - CHANNEL_STARTS[i]) / Math.max(0.01, CHANNELS[i].len - 0.3));
+        setStyle(segFillRefs.current[i], 'transform', `scaleX(${fill.toFixed(3)})`);
+      }
 
       // Phosphor roll bar and static snow (snow refreshed every other frame)
       if (!reduced && rollBarRef.current) {
@@ -383,7 +408,7 @@ export default function CrtChannels({
   }, [stage6ProgressRef, channelTimeRef]);
 
   const panelClass =
-    'absolute inset-0 flex flex-col items-center justify-center px-4 sm:px-10 pt-20 pb-10 sm:pt-24 sm:pb-14 origin-center will-change-transform';
+    'absolute inset-0 flex flex-col items-center justify-center px-4 sm:px-10 pt-20 pb-16 sm:pt-24 sm:pb-20 origin-center will-change-transform';
 
   const setPanelRef = (i: number) => (el: HTMLDivElement | null) => {
     panelRefs.current[i] = el;
@@ -453,7 +478,7 @@ export default function CrtChannels({
           ref={osdRef}
           aria-hidden="true"
           style={{opacity: 0}}
-          className="absolute z-20 bottom-5 left-6 sm:bottom-7 sm:left-9 font-mono text-[#7ce8ff] tracking-[0.18em] uppercase pointer-events-none"
+          className="hidden sm:block absolute z-20 bottom-7 left-9 font-mono text-[#7ce8ff] tracking-[0.18em] uppercase pointer-events-none"
         >
           <span
             ref={osdChRef}
@@ -468,6 +493,42 @@ export default function CrtChannels({
           >
             {CHANNELS[0].label}
           </span>
+        </div>
+
+        {/* Progress strip: tap a segment to jump to that channel */}
+        <div
+          ref={progressRef}
+          style={{opacity: 0}}
+          className="absolute z-20 bottom-3 sm:bottom-6 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1"
+        >
+          <span
+            ref={nextLabelRef}
+            aria-live="polite"
+            className="font-mono text-[10px] sm:text-[11px] tracking-[0.16em] uppercase text-white/60 whitespace-nowrap"
+          >
+            {`1/${CHANNELS.length} · Next: ${CHANNELS[1].label} ↓`}
+          </span>
+          <div className="flex items-center gap-1.5">
+            {CHANNELS.map((ch, i) => (
+              <button
+                key={ch.id}
+                type="button"
+                aria-label={`Go to ${ch.label}`}
+                onClick={() => scrollToChannel(ch.id as ChannelId)}
+                className="py-2 cursor-pointer"
+              >
+                <span className="relative block h-1.5 w-8 sm:w-12 rounded-full bg-white/15 overflow-hidden">
+                  <span
+                    ref={(el) => {
+                      segFillRefs.current[i] = el;
+                    }}
+                    style={{transform: 'scaleX(0)'}}
+                    className="absolute inset-0 bg-[#00d2ff] origin-left rounded-full"
+                  />
+                </span>
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* Channel dial: jump between channels */}
