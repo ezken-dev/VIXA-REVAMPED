@@ -390,10 +390,12 @@ export default function CrtChannels({
           `translate3d(0, ${cycle.toFixed(2)}%, 0)`
         );
       }
-      // Static snow: every 2nd frame, every 4th on lite devices (it is a
-      // full-screen blended layer, and nobody can tell 15fps snow from 30)
-      grainTick = (grainTick + 1) % (isLite() ? 4 : 2);
-      if (!reduced && grainTick === 0 && ctx && imgData && buf32) {
+      // Static snow, refreshed every 2nd frame. Phones skip it entirely: a full-screen blended layer for a 3.5%
+      // grain is not worth the GPU time there.
+      grainTick = (grainTick + 1) % 2;
+      const lite = isLite();
+      if (canvas) setStyle(canvas, 'display', lite ? 'none' : 'block');
+      if (!lite && !reduced && grainTick === 0 && ctx && imgData && buf32) {
         for (let i = 0; i < buf32.length; i++) {
           const v = (Math.random() * 255) | 0;
           buf32[i] =

@@ -153,7 +153,8 @@ function drawCover(
   const drawW = sourceW * scale;
   const drawH = sourceH * scale;
   const offsetX = (canvasW - drawW) * 0.5;
-  const offsetY = (canvasH - drawH) * 0.5;
+  // Portrait (phone) frames keep the film band at the top of the screen
+  const offsetY = (canvasH - drawH) * (sourceH > sourceW ? 0 : 0.5);
   ctx.drawImage(source, offsetX, offsetY, drawW, drawH);
 }
 
@@ -459,7 +460,7 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
       const cssW = canvas.clientWidth || window.innerWidth;
       const cssH = canvas.clientHeight || window.innerHeight;
       const portrait = cssW < 900 && cssW / cssH < 0.75;
-      const dpr = canvasDpr(cssW, portrait ? 608 : 1600);
+      const dpr = canvasDpr(cssW, portrait ? 720 : 1600);
       const targetW = Math.round(cssW * dpr);
       const targetH = Math.round(cssH * dpr);
       if (canvas.width !== targetW || canvas.height !== targetH) {
@@ -546,7 +547,8 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
       const rawY = lenis ? lenis.animatedScroll : window.scrollY;
       // Lenis already eases wheel input; touch and keyboard get a light ease here.
       const yDiff = rawY - smoothYRef.current;
-      const yDecay = lenis && !lenis.isTouching ? 1 : 1 - Math.exp(-14 * dt);
+      // Touch: follow the finger closely (a long ease here felt like lag)
+      const yDecay = lenis && !lenis.isTouching ? 1 : 1 - Math.exp(-30 * dt);
       smoothYRef.current =
         Math.abs(yDiff) < 0.25 ? rawY : smoothYRef.current + yDiff * yDecay;
       const yNow = smoothYRef.current;
@@ -814,7 +816,7 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
               // Cross-fade only between neighbouring frames. Blending two
               // frames that are far apart (while the rest are still loading)
               // made a blurry double image; showing the nearest one is sharp.
-              if (bmpB && idxB === idxA + 1) {
+              if (bmpB && idxB === idxA + 1 && allowBlur) {
                 const blendAlpha = clamp01(
                   (exactFrame - idxA) / (idxB - idxA)
                 );
@@ -1553,7 +1555,7 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
           <div
             ref={dayLayerRef}
             style={{opacity: 1}}
-            className="z-10 absolute inset-0 w-full h-full flex items-center"
+            className="z-10 absolute inset-0 w-full h-full flex items-end pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:items-center sm:pb-0"
           >
             {/* Instant poster (LCP) under the video; video source picked per screen on mount */}
             <picture>
@@ -1564,7 +1566,7 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
                 aria-hidden="true"
                 fetchPriority="high"
                 decoding="async"
-                className="absolute inset-0 w-full h-full object-cover object-center pointer-events-none"
+                className="portrait-top absolute inset-0 w-full h-full object-cover object-center pointer-events-none"
               />
             </picture>
             <video
@@ -1575,7 +1577,7 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
               playsInline
               preload="auto"
               aria-label="Daytime vintage computer with a bright blue screen resting in a sunlit green meadow"
-              className="absolute inset-0 w-full h-full object-cover object-center pointer-events-none"
+              className="portrait-top absolute inset-0 w-full h-full object-cover object-center pointer-events-none"
             />
 
             <div
@@ -1583,7 +1585,7 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
               className="absolute inset-0 bg-gradient-to-r from-[#0f1f14]/42 via-[#0f1f14]/14 to-transparent pointer-events-none"
             />
 
-            <div className="relative z-10 w-full max-w-[1400px] mx-auto px-6 sm:px-10 md:px-14 pt-16">
+            <div className="relative z-10 w-full max-w-[1400px] mx-auto px-6 sm:px-10 md:px-14 pt-0 sm:pt-16">
               <div className="max-w-[660px] flex flex-col items-start text-left">
                 <div
                   aria-label={HERO_EYEBROW_TEXT}
@@ -1600,7 +1602,7 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
                 >
                   <span
                     aria-hidden="true"
-                    className="inline-flex flex-wrap items-center gap-2.5 font-sans font-medium tracking-[-0.035em] text-[clamp(2.35rem,4.6vw,4.2rem)] leading-[1.08]"
+                    className="inline-flex flex-wrap items-center gap-2.5 font-sans font-medium tracking-[-0.035em] text-[clamp(1.95rem,4.6vw,4.2rem)] leading-[1.08]"
                   >
                     <SplitWords
                       text={S0_LINE1}
@@ -1618,7 +1620,7 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
 
                   <span
                     aria-hidden="true"
-                    className="inline-flex items-start font-sans font-medium tracking-[-0.035em] text-[clamp(2.35rem,4.6vw,4.2rem)] leading-[1.06]"
+                    className="inline-flex items-start font-sans font-medium tracking-[-0.035em] text-[clamp(1.95rem,4.6vw,4.2rem)] leading-[1.06]"
                   >
                     <SplitWords
                       text={S0_LINE2}
@@ -1633,7 +1635,7 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
 
                   <span
                     aria-hidden="true"
-                    className="mt-1.5 inline-flex flex-wrap items-center gap-2.5 font-serif italic font-medium tracking-[-0.02em] text-[#eef7ff] text-[clamp(2.65rem,5.3vw,4.85rem)] leading-[1.02]"
+                    className="mt-1.5 inline-flex flex-wrap items-center gap-2.5 font-serif italic font-medium tracking-[-0.02em] text-[#eef7ff] text-[clamp(2.2rem,5.3vw,4.85rem)] leading-[1.02]"
                   >
                     <SplitWords
                       text={S0_LINE3_PREFIX}
@@ -1659,19 +1661,19 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
                   </span>
                 </h1>
 
-                <p className="mt-5 [@media(max-height:720px)]:mt-3 font-sans text-sm sm:text-base md:text-[16.5px] font-normal text-[#f2f7f0]/95 leading-[1.65] max-w-[48ch] [text-shadow:0_1px_10px_rgba(12,26,16,0.42)]">
+                <p className="mt-3 sm:mt-5 [@media(max-height:720px)]:mt-3 font-sans text-sm sm:text-base md:text-[16.5px] font-normal text-[#f2f7f0]/95 leading-[1.65] max-w-[48ch] [text-shadow:0_1px_10px_rgba(12,26,16,0.42)]">
                   Custom websites, reels and AI tools for restaurants, shops and
                   growing businesses. Fixed prices, live in 7 to 45 days, and you
                   own everything.
                 </p>
 
-                <div className="mt-8 [@media(max-height:720px)]:mt-5 flex flex-wrap items-center gap-3.5">
+                <div className="mt-5 sm:mt-8 [@media(max-height:720px)]:mt-5 flex flex-wrap items-center gap-2.5 sm:gap-3.5">
                   <button
                     type="button"
                     onMouseMove={handleMagneticMove}
                     onMouseLeave={handleMagneticLeave}
                     onClick={() => onOpenBooking('Full-Stack Ecosystem')}
-                    className="inline-flex items-center gap-2 px-6 py-3.5 rounded-full bg-white hover:bg-[#f6faf7] active:scale-[0.98] text-[#15241b] text-xs sm:text-[13.5px] font-semibold shadow-[0_10px_28px_-6px_rgba(12,26,16,0.3)] transition-transform duration-150 whitespace-nowrap shrink-0 cursor-pointer"
+                    className="inline-flex items-center gap-2 px-4 sm:px-6 py-3 sm:py-3.5 rounded-full bg-white hover:bg-[#f6faf7] active:scale-[0.98] text-[#15241b] text-xs sm:text-[13.5px] font-semibold shadow-[0_10px_28px_-6px_rgba(12,26,16,0.3)] transition-transform duration-150 whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <span>Start your project</span>
                     <ArrowUpRight className="w-4 h-4 stroke-[2.25] text-[#15241b]" />
@@ -1683,7 +1685,7 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
                     tint="meadow-pill"
                     roundedClass="rounded-full"
                     onClick={() => scrollToRatio(0.62)}
-                    className="px-6 py-3.5 text-white text-xs sm:text-[13.5px] font-medium whitespace-nowrap shrink-0"
+                    className="px-4 sm:px-6 py-3 sm:py-3.5 text-white text-xs sm:text-[13.5px] font-medium whitespace-nowrap shrink-0"
                   >
                     <span className="inline-flex items-center gap-2.5 [text-shadow:0_1px_4px_rgba(0,0,0,0.32)]">
                       <Play className="w-3.5 h-3.5 text-white fill-white stroke-[2]" />
@@ -1693,7 +1695,7 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
                 </div>
 
                 {/* Proof + shortcut for visitors who want the price first */}
-                <div className="mt-5 [@media(max-height:720px)]:mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 font-sans text-[12.5px] sm:text-[13.5px] text-[#f2f7f0]/90 [text-shadow:0_1px_8px_rgba(12,26,16,0.55)]">
+                <div className="mt-3 sm:mt-5 [@media(max-height:720px)]:mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 font-sans text-[12.5px] sm:text-[13.5px] text-[#f2f7f0]/90 [text-shadow:0_1px_8px_rgba(12,26,16,0.55)]">
                   <span className="hidden sm:inline">
                     8 projects shipped · Fixed prices · Live in 7–45 days
                   </span>
@@ -1717,7 +1719,7 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
               type="button"
               onClick={() => scrollToRatio(0.13)}
               aria-label="Scroll down to start the storytelling journey"
-              className="absolute bottom-7 left-1/2 -translate-x-1/2 [@media(max-height:720px)]:hidden flex flex-col items-center gap-1.5 text-white/90 hover:text-white transition-colors cursor-pointer"
+              className="absolute bottom-7 left-1/2 -translate-x-1/2 hidden sm:flex [@media(max-height:720px)]:hidden flex-col items-center gap-1.5 text-white/90 hover:text-white transition-colors cursor-pointer"
             >
               <span className="text-[11px] font-sans font-medium tracking-[0.18em] uppercase [text-shadow:0_1px_4px_rgba(0,0,0,0.5)]">
                 Scroll to see how
@@ -1735,7 +1737,7 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
           <div
             ref={phase1Ref}
             style={{opacity: 0, visibility: 'hidden'}}
-            className="fixed left-6 sm:left-10 md:left-20 top-[28%] sm:top-[30%] max-w-xl text-left"
+            className="fixed left-6 right-6 sm:right-auto sm:left-10 md:left-20 top-[49%] sm:top-[30%] max-w-xl text-left"
           >
             <div
               aria-hidden="true"
@@ -1870,7 +1872,7 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
           <div
             ref={phase3Ref}
             style={{opacity: 0, visibility: 'hidden'}}
-            className="fixed inset-0 flex flex-col items-center justify-center text-center px-6 bg-[radial-gradient(circle_at_center,rgba(5,10,20,0.68)_0%,transparent_65%)]"
+            className="fixed inset-0 flex flex-col items-center justify-end pb-[13vh] sm:justify-center sm:pb-0 text-center px-6 bg-[radial-gradient(circle_at_center,rgba(5,10,20,0.68)_0%,transparent_65%)]"
           >
             <div className="border border-[#00d2ff]/45 bg-[#00d2ff]/12 text-[#7ce8ff] rounded-full px-4 py-1 font-mono text-xs tracking-[0.2em] uppercase mb-4 shadow-[0_0_25px_rgba(0,210,255,0.35)]">
               03 // AI THAT SAVES YOU TIME
@@ -1919,7 +1921,7 @@ export default function Hero({onPhaseChange, onOpenBooking}: HeroProps) {
           <div
             ref={phase4Ref}
             style={{opacity: 0, visibility: 'hidden'}}
-            className="fixed inset-0 flex flex-col items-center justify-center -translate-y-6 text-center px-6"
+            className="fixed inset-0 flex flex-col items-center justify-end pb-[9vh] sm:justify-center sm:pb-0 -translate-y-6 text-center px-6"
           >
             <div
               aria-hidden="true"

@@ -37,6 +37,13 @@ html.lenis body {
   height: 100lvh;
 }
 
+/* Phone (portrait) media: the film sits at the top, text below it */
+@media (max-width: 899px) and (max-aspect-ratio: 3/4) {
+  .portrait-top {
+    object-position: center top !important;
+  }
+}
+
 /* ─── Liquid glass ─────────────────────────────────────────────────────────
    SVG refraction (backdrop-filter: url(#…)) only works in Chromium and is
    costly on phones. Everywhere else the glass gets a frosted blur instead,
@@ -47,14 +54,17 @@ html:not([data-glass='svg']) .lg-surface {
 }
 
 /* ─── Lite tier (phones, tablets, low-power PCs) ───────────────────────────
-   Same look, cheaper pixels: backdrop blurs are capped to a small radius,
-   which the GPU can redraw over the moving film every frame. */
-html[data-perf='lite'] * {
-  --tw-backdrop-blur: blur(8px) !important;
+   Same scenes and timing, cheaper pixels. */
+html[data-perf='lite'] *,
+html[data-perf='lite'] .lg-surface {
+  /* Re-blurring what sits behind glass on every frame of a moving film is
+     the single most expensive thing a phone GPU does here. Lite devices get
+     tinted glass instead: same shapes, borders and highlights, no blur. */
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
 }
 html[data-perf='lite'] .lg-surface {
-  -webkit-backdrop-filter: blur(8px) saturate(1.3) !important;
-  backdrop-filter: blur(8px) saturate(1.3) !important;
+  background-color: rgba(255, 255, 255, 0.16) !important;
 }
 
 /* Floating contact button: fades in and out, never blocks taps when hidden */
