@@ -1,6 +1,7 @@
 'use client';
 
 import React, {useState, useCallback} from 'react';
+import {useRouter} from 'next/navigation';
 import Navbar, {type NavSectionKey} from '@/components/Navbar';
 import Hero from '@/components/Hero';
 import FloatingContact from '@/components/FloatingContact';
@@ -15,6 +16,7 @@ const STORY_TARGETS: Partial<Record<NavSectionKey, number>> = {
 };
 
 export default function HomePage() {
+  const router = useRouter();
   const [activeNav, setActiveNav] = useState<NavSectionKey | null>(null);
   const [isNightMode, setIsNightMode] = useState<boolean>(false);
 
@@ -36,11 +38,10 @@ export default function HomePage() {
     if (target !== undefined) scrollToStory(target);
   };
 
-  // Every "Initiate Project" button now leads to the contact channel
-  // (email or WhatsApp) at the end of the story.
+  // "Start your project" opens the contact page (form + WhatsApp)
   const handleOpenContact = () => {
     track('start_project', {location: 'button'});
-    scrollToChannel('contact');
+    router.push('/contact');
   };
 
   return (

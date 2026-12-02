@@ -22,14 +22,12 @@ import {
   type ChannelId,
 } from '@/lib/story';
 import {
-  CONTACT_EMAIL,
   FAQ_ITEMS,
   PRICING_NOTE,
   PRICING_PLANS,
   PROCESS_STEPS,
   SERVICES,
   WHATSAPP_NUMBER,
-  emailHref,
   whatsappHref,
   type ServiceItem,
 } from '@/lib/site-content';
@@ -920,7 +918,6 @@ export default function CrtChannels({
                 data-r="3"
                 className="mt-8 flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full sm:w-auto"
               >
-                {/* Shown once WHATSAPP_NUMBER is set in lib/site-content.ts */}
                 {WHATSAPP_NUMBER && (
                   <a
                     href={whatsappHref()}
@@ -936,14 +933,12 @@ export default function CrtChannels({
                   </a>
                 )}
                 <a
-                  href={emailHref()}
-                  onClick={() =>
-                    track('contact_click', {method: 'email', location: 'contact'})
-                  }
+                  href="/contact"
+                  onClick={() => track('start_project', {location: 'contact_channel'})}
                   className="inline-flex items-center justify-center gap-2.5 px-7 py-4 rounded-full bg-white/[0.06] border border-white/20 hover:border-[#00d2ff]/60 text-white text-sm sm:text-[15px] font-medium transition-colors duration-150"
                 >
                   <Mail className="w-4 h-4 stroke-[2]" aria-hidden="true" />
-                  {CONTACT_EMAIL}
+                  Send us a message
                 </a>
               </div>
               <div

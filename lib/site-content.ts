@@ -3,12 +3,17 @@
  * can change without touching the animation code.
  *
  * TODO before launch:
- *  - WHATSAPP_NUMBER: full international number, digits only (e.g. 60123456789)
  *  - Each pricing plan's `price` (leave '' to show "Ask for a quote")
+ *
+ * Contact form (/contact): submissions go through Netlify Forms (form name
+ * "contact", defined in public/__forms.html). Netlify emails each one to the
+ * addresses set under Forms → Form notifications in the Netlify dashboard:
+ * peacerifat2005@gmail.com and buildwithvixa@gmail.com.
  */
 
 export const CONTACT_EMAIL = 'buildwithvixa@gmail.com';
-export const WHATSAPP_NUMBER = ''; // digits only, country code first
+export const WHATSAPP_NUMBER = '60137072464'; // +60 13-707 2464, digits only
+export const WHATSAPP_DISPLAY = '+60 13-707 2464';
 export const WHATSAPP_MESSAGE =
   'Hi Vixa, I would like to talk about a project.';
 
@@ -18,6 +23,17 @@ export function whatsappHref(): string {
     ? `https://wa.me/${WHATSAPP_NUMBER}?text=${text}`
     : `https://wa.me/?text=${text}`;
 }
+
+/** Reasons offered in the contact form (also used for the email subject). */
+export const CONTACT_REASONS = [
+  'New website',
+  'Online shop',
+  'Video editing',
+  'AI assistant or automation',
+  'Data server or shop system',
+  'Pricing question',
+  'Something else',
+] as const;
 
 export function emailHref(subject = 'New project'): string {
   return `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(subject)}`;
