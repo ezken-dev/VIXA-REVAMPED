@@ -56,5 +56,11 @@ export class Sound {
   private run = 3; private dir = 1;
   /** every touch plays the next note of a scale, so moving about the page makes a tune */
   note(pan = 0, gain = 0.3) { if (Math.random() < 0.3) this.dir *= -1; this.run += this.dir; if (this.run < 0 || this.run > 9) { this.dir *= -1; this.run += this.dir * 2; } this.fx(`h${this.run}`, gain, this.place === 'deep' ? 0.5 : 1, pan, 0.06); }
+  private tongue: GainNode | null = null;
+  /** Momo's voice: one little blip per letter, vowels round and the rest short. Under water it goes dull. */
+  say(t: string) {
+    const c = this.c; if (!c || !this.on) return; this.tongue?.gain.setTargetAtTime(0, c.currentTime, 0.02); const out = (this.tongue = c.createGain()), f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = this.place === 'deep' ? 900 : 5200; out.gain.value = 0.5; out.connect(f).connect(this.fxG); let at = c.currentTime + 0.12, n = 0;
+    for (const l of t.toLowerCase()) { if (!/[a-z]/.test(l)) { at += /[.!?,…]/.test(l) ? 0.13 : 0.03; continue; } if (++n > 90) break; const v = 'uoaei'.indexOf(l), long = v >= 0, o = c.createOscillator(), b = c.createBiquadFilter(), g = c.createGain(), p = 560 * 2 ** ((((l.charCodeAt(0) * 7 + n * 3) % 8) - 3) / 12); o.type = 'sawtooth'; o.frequency.setValueAtTime(p * 0.94, at); o.frequency.linearRampToValueAtTime(p * (long ? 1.12 : 1), at + 0.07); b.type = 'bandpass'; b.Q.value = 1.6; b.frequency.value = long ? [700, 900, 1250, 1900, 2500][v] : 1500; g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(long ? 0.5 : 0.2, at + 0.012); g.gain.linearRampToValueAtTime(0, at + (long ? 0.085 : 0.045)); o.connect(b).connect(g).connect(out); o.start(at); o.stop(at + 0.1); at += long ? 0.062 : 0.034; }
+  }
   chime(i: number, pan = 0) { this.fx(`c${i % 4}`, 0.32, this.place === 'deep' ? 0.5 : 1, pan, 0.09); }
 }

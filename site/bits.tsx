@@ -1,10 +1,13 @@
 import type { CSSProperties, ReactNode } from 'react';
 
-const STROKES = ['M6 8 38 72 70 8', 'M98 8V72', 'M126 8 188 72', 'M188 8 126 72', 'M216 72 248 8 280 72'];
-/** V I X and the V again, reflected. --k draws it, from 0 to 1. */
-export const Wordmark = ({ className = '' }: { className?: string }) => <svg className={`wm ${className}`} viewBox="0 0 286 80" aria-hidden="true">{STROKES.map((d, i) => <path key={i} d={d} pathLength={1} style={{ '--i': i } as CSSProperties} />)}</svg>;
-/** The V and its reflection. */
-export const Mark = () => <svg className="mk" viewBox="0 0 100 100" aria-hidden="true"><path d="M4 5H29L50 49z M96 5H71L50 49z" /><path d="M4 95H29L50 51z M96 95H71L50 51z" opacity=".38" /></svg>;
+import { MOMO, VEE, WATER } from './art';
+import Rig from './Rig';
+
+/** The long logo (drawn by vixa/logo/logo.mjs). momo: with Momo standing beside it. */
+const LETTERS = [<path key="v" d="M3 9H22L50 65 78 9H97L59 91H41Z" />, <g key="i"><path d="M127 40h14v51h-14z" /><circle className="sun" cx="134" cy="18" r="11.500" /></g>, <g key="x" transform="translate(164)"><path d="M8 9H29L50 35 71 9H92L61 46H39Z" />{WATER.map((d) => <path key={d} className="wet" d={d} />)}</g>, <path key="a" d="M287 91H306L334 35 362 91H381L343 9H325Z" />];
+export const Wordmark = ({ momo = false }: { momo?: boolean }) => <svg className="wm" viewBox={momo ? '-150 -26 534 126' : '0 0 384 100'} aria-hidden="true">{momo && <g className="wmo"><g transform="translate(-82 47) scale(1.060)" dangerouslySetInnerHTML={{ __html: MOMO }} /></g>}{LETTERS.map((l, i) => <g key={i} className="lt" style={{ '--i': i } as CSSProperties}>{l}</g>)}</svg>;
+/** The loading screen: Momo sleeps in the V while the pool fills, and wakes up when it is full. It only moves whole layers, so it stays smooth while the world loads. */
+export const Boot = () => <div className="fill" role="img" aria-label="Loading"><i className="glow" /><div className="boat"><div><Rig mood="sleep" /><svg className="vb" viewBox="0 0 128 128"><path d={VEE} /><ellipse cx="39" cy="57" rx="6" ry="7" /><ellipse className="hr" cx="89" cy="57" rx="6" ry="7" /></svg></div></div><div className="sea"><i /><i /></div>{WATER.map((d, i) => <svg key={d} className="part rip" style={{ '--i': i } as CSSProperties} viewBox="0 0 100 100"><path d={d} /></svg>)}<p>Filling the pool <b className="pct">0%</b></p></div>;
 export const Arrow = () => <svg className="ar" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10h13M11 5l5 5-5 5" /></svg>;
 /** Words that roll over to a second copy on hover. */
 export const Roll = ({ children }: { children: string }) => <span className="roll"><span>{children}</span><span aria-hidden="true">{children}</span></span>;

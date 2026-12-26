@@ -1,6 +1,7 @@
 import '@fontsource-variable/host-grotesk/index.css';
 import '@fontsource-variable/newsreader/standard-italic.css';
 import './globals.css';
+import './momo.css';
 import type { Metadata, Viewport } from 'next';
 import Script from 'next/script';
 import { DESCRIPTION, EMAIL, FAQ, SERVICES } from '@/lib/content';
@@ -25,7 +26,7 @@ const JSON_LD = { '@context': 'https://schema.org', '@graph': [
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" suppressHydrationWarning>
-      <head><noscript><style dangerouslySetInnerHTML={{ __html: 'body{position:static!important;overflow:auto!important}.site>canvas,.load,.way,.cue,.up,.dock,.shut,.disc{display:none!important}.site main>section,.say{position:static!important;visibility:visible!important;clip-path:none!important;transform:none!important;padding:6vh 6vw;width:auto!important}.say *,.nav,.card,[data-in]{opacity:1!important;transform:none!important}.say .title{color:inherit!important}.plain{display:grid!important;gap:24px}.tide{display:none}.wide{opacity:1!important}.flow{--p:1}' }} /></noscript>
+      <head><noscript><style dangerouslySetInnerHTML={{ __html: 'body{position:static!important;overflow:auto!important}.site>canvas,.load,.nest,.hey,.way,.cue,.up,.dock,.shut,.disc{display:none!important}.site main>section,.say{position:static!important;visibility:visible!important;clip-path:none!important;transform:none!important;padding:6vh 6vw;width:auto!important}.say *,.nav,.card,[data-in]{opacity:1!important;transform:none!important}.say .title{color:inherit!important}.plain{display:grid!important;gap:24px}.tide{display:none}.wide{opacity:1!important}.flow{--p:1}' }} /></noscript>
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(JSON_LD) }} /></head>
       <body>{children}
         {GA_ID && <><Script src={`https://www.googletagmanager.com/gtag/js?id=${GA_ID}`} strategy="afterInteractive" /><Script id="ga-init" strategy="afterInteractive">{`window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}window.gtag=gtag;gtag('js',new Date());gtag('config','${GA_ID}');`}</Script></>}
