@@ -1,0 +1,14 @@
+import { WORKS, thumb, type Work } from './works';
+/** One picture hanging in the water, and what opens when you press it. */
+export interface Entry extends Work { src: string }
+export type Inside = 'proof' | 'dead-frequency' | 'no-rush' | 'films';
+export const ALL: Entry[] = WORKS.map((w) => ({ ...w, src: thumb(w.id) }));
+const by = (id: string) => ALL.find((w) => w.id === id)!, shot = (id: string, src: string, title: string, text: string, w = 16, h = 9): Entry => ({ ...by(id), id: `${id}-${src}`, src: `/world/${src}.webp`, title, text, film: undefined, w, h });
+const df = (n: string, title: string, text: string) => shot('dead-frequency', `in/df-${n}`, title, text, n === 'key' ? 16 : 10, n === 'key' ? 9 : 7), nr = (n: string, title: string, text: string) => shot('no-rush', `in/nr-${n}`, title, text);
+/** What waits under each of the main projects. */
+export const INSIDE: Record<Inside, { title: string; text: string; items: Entry[] }> = {
+  proof: { title: '*Inside* / PROOF', text: 'It listens to the lecture and hands you the notes. ChuChu, the little orange dot, helps you study them.', items: [by('proof'), shot('proof', 'shot-record', 'Record', 'Press once and put the laptop down. PROOF records the whole class.', 16, 10), shot('proof', 'shot-lecture', 'The lecture', 'Every word, written down and easy to search.', 16, 10), shot('proof', 'in/proof-notes', 'Notes', 'Clean notes, made on your own laptop with no internet.', 64, 100), shot('proof', 'in/proof-quiz', 'Quizzes', 'Questions from your own lecture, ready before the exam is.', 68, 100), shot('proof', 'in/proof-cards', 'Flash cards', 'The things worth remembering, one card at a time.', 87, 100), by('film-linkedin'), by('film-dot'), by('film-town')] },
+  'dead-frequency': { title: '*Inside* / Dead Frequency', text: 'A survival horror shooter that opens in a browser tab. Keep the light on.', items: [by('dead-frequency'), df('40', 'Someone’s home', 'Some frequencies were never meant to be heard.'), df('44', 'Low battery', 'You have a torch, for now.'), df('52', 'The lift', 'The doors open. You wish they hadn’t.'), df('57', 'Behind the glass', 'A face in the observation room.'), df('79', 'The portal', 'It opens where the wall used to be.')] },
+  'no-rush': { title: '*Inside* / No Rush', text: 'A slow night drive through a Tokyo that only exists in code. Nobody is timing you.', items: [by('no-rush'), nr('title', 'The car park', 'Pick one of three cars and take your time.'), nr('chase1', 'Sunset', 'One of five skies.'), nr('chase3', 'Rain', 'Wet roads and long headlights.'), nr('cockpit0', 'At the wheel', 'Sit inside, with a drink on the dashboard.'), nr('chase4', 'Snow', 'The city gets quiet.'), nr('cockpit3', 'Late', 'Wipers on, tape playing, nowhere to be.')] },
+  films: { title: '*Films people* / finish', text: 'Written, drawn, cut and scored here. Press one, the sound is on.', items: ALL.filter((w) => w.kind === 'Films') },
+};
